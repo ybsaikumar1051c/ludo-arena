@@ -1,0 +1,341 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { AuthScreen, FriendsList, FriendsScreen, HistoryScreen, InviteModal, useFriends } from "./components/Account.jsx";
+import GameScreen from "./components/GameScreen.jsx";
+import { Home, Lobby, Setup } from "./components/Screens.jsx";
+import VoiceBar from "./components/VoiceBar.jsx";
+import { api, auth } from "./lib/api.js";
+import { Net, saveSession, savedSession } from "./lib/net.js";
+import ConfirmModal from "./components/ConfirmModal.jsx";
+import { sound } from "./lib/sound.js";
+import { useGameView } from "./lib/useGameView.js";
+import { VoiceChat } from "./lib/voice.js";
+
+const NO_VOICE = { active: false, muted: false, deafened: false, speaking: {}, connected: [] };
+
+export default function App() {
+  const [user, setUser] = useState(null);
+  const [checking, setChecking] = useState(!!auth.token);
+  const [stats, setStats] = useState(null);
+  const [status, setStatus] = useState("connecting");
+  const [screen, setScreen] = useState("home");
+  const [mode, setMode] = useState("bots");
+  const [toasts, setToasts] = useState([]);
+  const [bubbles, setBubbles] = useState({});
+  const [clockOffset, setClockOffset] = useState(0);
+  const [invite, setInvite] = useState(null);
+  const [confirm, setConfirm] = useState(null);           // leave-confirmation popup
+  const [resuming, setResuming] = useState(() => !!savedSession());   // page reloaded mid-game
+  const [invited, setInvited] = useState({});
+  const [voice, setVoice] = useState(NO_VOICE);
+  const net = useRef(null);
+  const voiceRef = useRef(null);
+  const iceRef = useRef([]);
+  const initialCode = new URLSearchParams(location.search).get("room") || "";
+
+  const toast = useCallback((text, kind = "info") => {
+    const id = Math.random();
+    setToasts((t) => [...t.slice(-2), { id, text, kind }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 2800);
+  }, []);
+
+  const friends = useFriends(toast);
+  const { view, push, reset } = useGameView({ onToast: toast });
+  const send = useCallback((m) => net.current?.send(m), []);
+
+  // ---------------------------------------------------------------- account
+  const [waking, setWaking] = useState(false);
+  useEffect(() => {
+    if (!auth.token) return;
+    let stop = false, timer;
+    const check = () => api("/me")
+      .then((r) => { setUser(r.user); setStats(r.stats); setChecking(false); })
+      .catch((e) => {
+        if (stop) return;
+        if (e.status === 401) { auth.token = null; setChecking(false); return; }
+        setWaking(true);                       // server asleep / unreachable: keep the login, retry
+        timer = setTimeout(check, 3000);
+      });
+    check();
+    return () => { stop = true; clearTimeout(timer); };
+  }, []);
+
+  const refreshStats = useCallback(() => {
+    api("/me").then((r) => setStats(r.stats)).catch(() => {});
+  }, []);
+
+  const stopVoice = useCallback((notify = true) => {
+    voiceRef.current?.stop(notify);
+    voiceRef.current = null;
+    setVoice(NO_VOICE);
+  }, []);
+
+  const goHome = useCallback(() => {
+    stopVoice(false);
+    saveSession(null);
+    reset();
+    setInvited({});
+    setScreen("home");
+    history.replaceState(null, "", "/");
+    refreshStats();
+  }, [reset, stopVoice, refreshStats]);
+
+  const logout = async () => {
+    try { await api("/logout", { method: "POST" }); } catch { /* ignore */ }
+    send({ type: "leave" });
+    goHome();
+    auth.token = null;
+    setUser(null);
+  };
+
+  // ---------------------------------------------------------------- socket
+  const onMessage = useCallback((m) => {
+    switch (m.type) {
+      case "authed":
+        iceRef.current = m.ice_servers || [];
+        friends.refresh();
+        break;
+      case "auth_failed":
+        auth.token = null;
+        setUser(null);
+        setResuming(false);
+        break;
+      case "joined":
+        saveSession({ code: m.code, session: m.session });
+        break;
+      case "state":
+        setClockOffset(m.server_time - Date.now());
+        push(m);
+        setScreen(m.status === "lobby" ? "lobby" : "game");
+        setResuming(false);
+        voiceRef.current?.sync(m.voice || [], m.me_peer);
+        break;
+      case "rtc":
+        voiceRef.current?.signal(m.from, m.data);
+        break;
+      case "chat": {
+        const id = Math.random();
+        setBubbles((b) => ({ ...b, [m.color]: { id, text: m.text } }));
+        setTimeout(() => setBubbles((b) => (b[m.color]?.id === id ? { ...b, [m.color]: null } : b)), 2500);
+        break;
+      }
+      case "invite":
+        sound.six();
+        setInvite(m);
+        break;
+      case "friends_changed":
+        if (m.message) { sound.turn(); toast(m.message, "good"); }
+        friends.refresh();
+        break;
+      case "stats_changed":
+        refreshStats();
+        break;
+      case "info":
+        toast(m.message, "info");
+        break;
+      case "error":
+        sound.bad();
+        toast(m.message, "bad");
+        if (m.fatal) goHome();
+        break;
+      case "expired":
+        saveSession(null);
+        if (resumingRef.current) toast("That game has ended", "info");
+        setResuming(false);
+        break;
+      case "kicked":
+        toast("You were removed from the room", "bad");
+        goHome();
+        break;
+      case "left":
+        goHome();
+        break;
+      default:
+    }
+  }, [friends, goHome, push, refreshStats, toast]);
+
+  const resumingRef = useRef(resuming);
+  resumingRef.current = resuming;
+
+  const onMessageRef = useRef(onMessage);
+  onMessageRef.current = onMessage;
+  useEffect(() => {
+    if (!user) return undefined;
+    net.current = new Net((m) => onMessageRef.current(m), setStatus);
+    return () => { net.current.close(); net.current = null; };
+  }, [user]);
+
+  // friends' online status refreshes every 20s while on screens that show it
+  useEffect(() => {
+    if (!user || !["home", "friends", "lobby"].includes(screen)) return undefined;
+    const id = setInterval(friends.refresh, 20000);
+    return () => clearInterval(id);
+  }, [user, screen, friends.refresh]);
+
+  // ------------------------------------------------------------------ voice
+  const joinVoice = async () => {
+    // fresh relay (TURN) credentials each time: they are short-lived
+    try { iceRef.current = (await api("/ice")).ice_servers || iceRef.current; } catch { /* keep the ones from login */ }
+    const vc = new VoiceChat({ send, iceServers: iceRef.current, onChange: setVoice });
+    try {
+      await vc.start(false);
+      voiceRef.current = vc;
+      if (view.st) vc.sync(view.st.voice || [], view.st.me_peer);
+      toast("Voice on — you can talk now", "good");
+    } catch (e) {
+      toast(e.name === "NotAllowedError" ? "Microphone permission was blocked" : e.message, "bad");
+    }
+  };
+
+  const st = view.st;
+  const roster = st?.voice || [];
+  const speaking = useMemo(() => {
+    const set = new Set();
+    for (const r of roster) {
+      const talking = r.peer === st?.me_peer ? voice.speaking.me : voice.speaking[r.peer];
+      if (talking && !r.muted) r.colors.forEach((c) => set.add(c));
+    }
+    return set;
+  }, [roster, st?.me_peer, voice.speaking]);
+  const voiceMembers = useMemo(() => {
+    const map = new Map();
+    for (const r of roster) r.colors.forEach((c) => map.set(c, r));
+    return map;
+  }, [roster]);
+
+  const voiceSlot = st && st.mode !== "local" && st.mode !== "bots" ? (
+    <VoiceBar voice={voice} roster={roster} mePeer={st.me_peer} onJoin={joinVoice}
+      onLeave={() => stopVoice(true)}
+      onMute={() => voiceRef.current?.setMuted(!voice.muted)}
+      onDeafen={() => voiceRef.current?.setDeafened(!voice.deafened)} />
+  ) : null;
+
+  const leave = () => {
+    setConfirm(null);
+    send({ type: "leave" });
+    goHome();
+  };
+
+  /** Ask before leaving. Leaving a running game forfeits it. */
+  const requestLeave = () => {
+    if (!st) return goHome();
+    if (st.status === "finished") return leave();
+    const others = st.players.filter((p) => !p.empty && !p.bot && !p.left && !st.you.includes(p.color));
+    let title = "Leave this room?";
+    let text = "You will give up your seat.";
+    if (st.status === "playing") {
+      if (st.mode === "local" || st.mode === "bots") {
+        title = "Quit this game?";
+        text = "The game will end and won't be saved.";
+      } else if (st.teams) {
+        title = "Leave and forfeit?";
+        text = "Your team will lose this game.";
+      } else {
+        title = "Leave and forfeit?";
+        text = others.length === 1
+          ? `You will lose and ${others[0].name} wins automatically.`
+          : "You will lose this game and drop out. The others keep playing.";
+      }
+    }
+    setConfirm({ title, text });
+  };
+
+  const sendInvite = (username) => {
+    send({ type: "invite", username });
+    setInvited((x) => ({ ...x, [username]: true }));
+    setTimeout(() => setInvited((x) => ({ ...x, [username]: false })), 15000);
+  };
+
+  const joinRoom = (code) => send({ type: "join", code });
+
+  useEffect(() => {
+    if (!resuming) return undefined;
+    const t = setTimeout(() => setResuming(false), 8000);
+    return () => clearTimeout(t);
+  }, [resuming]);
+
+  // ------------------------------------------------------------------ render
+  if (checking) return (
+    <div className="app"><div className="bg" />
+      {waking && (
+        <div className="screen resuming">
+          <motion.div className="resume-dice" animate={{ rotate: 360 }} transition={{ duration: 1, repeat: Infinity, ease: "linear" }}>🎲</motion.div>
+          <p>Waking up the game server… (can take up to a minute)</p>
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="app">
+      <div className="bg" />
+      <>
+        {!user && (
+          <AuthScreen key="auth" onAuthed={({ user: u, token }) => { auth.token = token; setUser(u); refreshStats(); }} />
+        )}
+        {user && resuming && screen === "home" && (
+          <div className="screen resuming">
+            <motion.div className="resume-dice" animate={{ rotate: 360 }} transition={{ duration: 1, repeat: Infinity, ease: "linear" }}>🎲</motion.div>
+            <p>Reconnecting to your game…</p>
+          </div>
+        )}
+        {user && !resuming && screen === "home" && (
+          <Home key="home" user={user} stats={stats} status={status} initialCode={initialCode}
+            requests={friends.data?.incoming?.length || 0}
+            onLogout={logout} onFriends={() => setScreen("friends")} onHistory={() => setScreen("history")}
+            onPick={(m) => { setMode(m); setScreen("setup"); }}
+            onQuick={() => send({ type: "quick" })}
+            onJoin={joinRoom} />
+        )}
+        {user && screen === "friends" && (
+          <FriendsScreen key="friends" friends={friends} toast={toast} onBack={() => setScreen("home")}
+            onJoin={joinRoom} onPlayWithFriends={() => { setMode("online"); setScreen("setup"); }} />
+        )}
+        {user && screen === "history" && <HistoryScreen key="history" onBack={() => setScreen("home")} />}
+        {user && screen === "setup" && (
+          <Setup key="setup" mode={mode} onBack={() => setScreen("home")}
+            onCreate={(opts) => send({ type: "create", mode, ...opts })} />
+        )}
+        {user && screen === "lobby" && st && (
+          <Lobby key="lobby" st={st} clockOffset={clockOffset} toast={toast} speaking={speaking}
+            voiceSlot={voiceSlot}
+            friendsSlot={<FriendsList data={friends.data} onInvite={sendInvite} invited={invited} compact />}
+            onStart={() => send({ type: "start" })}
+            onAddBot={(color) => send({ type: "add_bot", color })}
+            onRemove={(color) => send({ type: "remove_seat", color })}
+            onLeave={requestLeave} />
+        )}
+        {user && screen === "game" && st?.game && (
+          <GameScreen key="game" view={view} send={send} onLeave={requestLeave}
+            clockOffset={clockOffset} bubbles={bubbles}
+            voiceSlot={voiceSlot && <VoiceBar compact voice={voice} roster={roster} mePeer={st.me_peer} onJoin={joinVoice}
+              onLeave={() => stopVoice(true)} onMute={() => voiceRef.current?.setMuted(!voice.muted)}
+              onDeafen={() => voiceRef.current?.setDeafened(!voice.deafened)} />}
+            speaking={speaking} voiceMembers={voiceMembers} />
+        )}
+      </>
+
+      <ConfirmModal open={!!confirm} title={confirm?.title} text={confirm?.text}
+        confirmLabel="Leave" onConfirm={leave} onCancel={() => setConfirm(null)} />
+
+      <InviteModal invite={invite}
+        onAccept={() => { joinRoom(invite.code); setInvite(null); }}
+        onDecline={() => { send({ type: "decline_invite", from: invite.from }); setInvite(null); }} />
+
+      <div className="toasts">
+        <AnimatePresence>
+          {toasts.map((t) => (
+            <motion.div key={t.id} className={`toast ${t.kind}`} layout
+              initial={{ opacity: 0, y: -30, scale: 0.8 }} animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.8 }}>
+              {t.text}
+            </motion.div>
+          ))}
+        </AnimatePresence>
+      </div>
+      {user && status !== "online" && screen !== "home" && (
+        <div className="reconnect">Reconnecting…</div>
+      )}
+    </div>
+  );
+}
