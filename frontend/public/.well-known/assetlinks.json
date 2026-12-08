@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.vercel.ludo_arena_lac.twa",
+        "sha256_cert_fingerprints": ["08:17:29:14:CC:FA:59:8D:36:52:BD:8A:94:AC:75:B8:9B:ED:96:52:10:1B:87:7F:14:2C:FE:CE:78:E0:52:01"]
+      }
+    }]
