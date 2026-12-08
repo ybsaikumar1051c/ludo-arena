@@ -1,3 +1,4 @@
+import { ChatButton } from "./ChatPanel.jsx";
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { COLORS, HEX } from "../lib/board.js";
@@ -49,7 +50,7 @@ function Btn({ children, className = "", ...rest }) {
   );
 }
 
-export function Home({ user, stats, requests, onLogout, onFriends, onHistory, onPick, onQuick, onJoin, initialCode, status }) {
+export function Home({ user, stats, requests, onLogout, onStyle, onFriends, onHistory, onPick, onQuick, onJoin, initialCode, status }) {
   const [code, setCode] = useState(initialCode || "");
   return (
     <motion.section className="screen home" {...screenAnim}>
@@ -69,7 +70,8 @@ export function Home({ user, stats, requests, onLogout, onFriends, onHistory, on
             👫 Friends
             {requests > 0 && <motion.span className="count" initial={{ scale: 0 }} animate={{ scale: 1 }}>{requests}</motion.span>}
           </Btn>
-          <Btn className="dark small" onClick={onHistory}>📊 Stats &amp; History</Btn>
+          <Btn className="dark small" onClick={onHistory}>📊 Stats</Btn>
+          <Btn className="dark small" onClick={onStyle}>🎨 Style</Btn>
         </div>
         <div className="menu">
           <Btn className="primary big" onClick={onQuick} disabled={status !== "online"}>
@@ -166,7 +168,7 @@ export function Setup({ mode, onBack, onCreate }) {
   );
 }
 
-export function Lobby({ st, onStart, onAddBot, onRemove, onLeave, clockOffset, toast, friendsSlot, voiceSlot, speaking }) {
+export function Lobby({ st, onStart, onAddBot, onRemove, onLeave, clockOffset, toast, friendsSlot, voiceSlot, speaking, chat }) {
   const link = `${location.origin}/?room=${st.code}`;
   const filled = st.players.filter((p) => !p.empty).length;
   const [, force] = useState(0);
@@ -185,6 +187,7 @@ export function Lobby({ st, onStart, onAddBot, onRemove, onLeave, clockOffset, t
         <div className="card-head">
           <button className="back" onClick={onLeave}>←</button>
           <h2>{st.mode === "quick" ? "Finding players…" : "Room"}</h2>
+          {chat && <ChatButton unread={chat.unread} open={chat.open} onClick={chat.toggle} />}
         </div>
         {st.mode !== "quick" ? (
           <div className="code-box">

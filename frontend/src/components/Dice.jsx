@@ -22,7 +22,7 @@ function Face({ n, half }) {
 }
 
 /** 3D dice. `rollKey` changing triggers a tumble that lands on `value`. */
-export default function Dice({ value, rollKey, size = 52, active, clickable, onRoll, color }) {
+export default function Dice({ value, rollKey, size = 52, active, clickable, onRoll, color, skin = "classic" }) {
   const controls = useAnimationControls();
   const spins = useRef(0);
   const [shown, setShown] = useState(value || 1);
@@ -53,7 +53,7 @@ export default function Dice({ value, rollKey, size = 52, active, clickable, onR
   return (
     <motion.button
       type="button"
-      className={`die-wrap ${active ? "active" : ""} ${clickable ? "clickable" : ""}`}
+      className={`die-wrap skin-${skin} ${active ? "active" : ""} ${clickable ? "clickable" : ""}`}
       style={{ width: size + 18, height: size + 18, "--tint": color }}
       onClick={clickable ? onRoll : undefined}
       disabled={!clickable}
@@ -69,5 +69,18 @@ export default function Dice({ value, rollKey, size = 52, active, clickable, onR
         </motion.div>
       </div>
     </motion.button>
+  );
+}
+
+/** Flat face for the style picker. */
+export function DiePreview({ skin, n = 5, size = 46 }) {
+  return (
+    <div className={`die-preview skin-${skin}`} style={{ width: size, height: size }}>
+      <div className="die-face">
+        {Array.from({ length: 9 }).map((_, i) => (
+          <span key={i} className={PIPS[n].includes(i) ? "pip" : "pip off"} />
+        ))}
+      </div>
+    </div>
   );
 }

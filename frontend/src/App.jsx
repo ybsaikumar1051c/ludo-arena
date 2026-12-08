@@ -7,6 +7,10 @@ import VoiceBar from "./components/VoiceBar.jsx";
 import { api, auth } from "./lib/api.js";
 import { Net, saveSession, savedSession } from "./lib/net.js";
 import ConfirmModal from "./components/ConfirmModal.jsx";
+import StylePicker from "./components/StylePicker.jsx";
+import ChatPanel from "./components/ChatPanel.jsx";
+import { REACTIONS } from "./lib/reactions.js";
+import { getPrefs, setPrefs } from "./lib/styles.js";
 import { sound } from "./lib/sound.js";
 import { useGameView } from "./lib/useGameView.js";
 import { VoiceChat } from "./lib/voice.js";
@@ -22,6 +26,9 @@ export default function App() {
   const [mode, setMode] = useState("bots");
   const [toasts, setToasts] = useState([]);
   const [bubbles, setBubbles] = useState({});
+  const [reactions, setReactions] = useState({});          // color -> floating reaction
+  const [styleOpen, setStyleOpen] = useState(false);
+  const [chat, setChat] = useState({ messages: [], unread: 0, open: false });   // room group chat
   const [clockOffset, setClockOffset] = useState(0);
   const [invite, setInvite] = useState(null);
   const [confirm, setConfirm] = useState(null);           // leave-confirmation popup
@@ -49,7 +56,7 @@ export default function App() {
     if (!auth.token) return;
     let stop = false, timer;
     const check = () => api("/me")
-      .then((r) => { setUser(r.user); setStats(r.stats); setChecking(false); })
+      .then((r) => { setUser(r.user); setStats(r.stats); setChecking(false); if (r.user.prefs) setPrefs(r.user.prefs); })
       .catch((e) => {
         if (stop) return;
         if (e.status === 401) { auth.token = null; setChecking(false); return; }
@@ -72,6 +79,7 @@ export default function App() {
 
   const goHome = useCallback(() => {
     stopVoice(false);
+    setChat({ messages: [], unread: 0, open: false });
     saveSession(null);
     reset();
     setInvited({});
@@ -88,11 +96,18 @@ export default function App() {
     setUser(null);
   };
 
+  const showBubble = (color, text) => {
+    const id = Math.random();
+    setBubbles((b) => ({ ...b, [color]: { id, text } }));
+    setTimeout(() => setBubbles((b) => (b[color]?.id === id ? { ...b, [color]: null } : b)), 3000);
+  };
+
   // ---------------------------------------------------------------- socket
   const onMessage = useCallback((m) => {
     switch (m.type) {
       case "authed":
         iceRef.current = m.ice_servers || [];
+        if (m.user?.prefs) setPrefs(m.user.prefs);
         friends.refresh();
         break;
       case "auth_failed":
@@ -113,10 +128,34 @@ export default function App() {
       case "rtc":
         voiceRef.current?.signal(m.from, m.data);
         break;
-      case "chat": {
-        const id = Math.random();
-        setBubbles((b) => ({ ...b, [m.color]: { id, text: m.text } }));
-        setTimeout(() => setBubbles((b) => (b[m.color]?.id === id ? { ...b, [m.color]: null } : b)), 2500);
+      case "prefs":
+        setPrefs(m.prefs);
+        break;
+      case "react": {
+        const key = Math.random();
+        sound.react(REACTIONS[m.id]?.sfx);
+        setReactions((r) => ({ ...r, [m.color]: { key, rid: m.id } }));
+        setTimeout(() => setReactions((r) => (r[m.color]?.key === key ? { ...r, [m.color]: null } : r)), 2600);
+        break;
+      }
+      case "chat":
+        sound.react("pop");
+        showBubble(m.color, m.text);
+        break;
+      case "chat_history":
+        setChat((c) => ({ ...c, messages: m.messages || [], unread: 0 }));
+        break;
+      case "message": {
+        const mine = view.st?.you?.includes(m.color);
+        setChat((c) => ({
+          ...c,
+          messages: [...c.messages, m].slice(-100),
+          unread: c.open || mine ? c.unread : c.unread + 1,
+        }));
+        if (!mine) {
+          sound.react("pop");
+          showBubble(m.color, m.text.length > 34 ? `${m.text.slice(0, 32)}…` : m.text);
+        }
         break;
       }
       case "invite":
@@ -210,6 +249,12 @@ export default function App() {
       onDeafen={() => voiceRef.current?.setDeafened(!voice.deafened)} />
   ) : null;
 
+  const roomChat = st && (st.mode === "online" || st.mode === "quick") ? {
+    unread: chat.unread,
+    open: chat.open,
+    toggle: () => setChat((c) => ({ ...c, open: !c.open, unread: 0 })),
+  } : null;
+
   const leave = () => {
     setConfirm(null);
     send({ type: "leave" });
@@ -271,7 +316,7 @@ export default function App() {
       <div className="bg" />
       <>
         {!user && (
-          <AuthScreen key="auth" onAuthed={({ user: u, token }) => { auth.token = token; setUser(u); refreshStats(); }} />
+          <AuthScreen key="auth" onAuthed={({ user: u, token }) => { auth.token = token; setUser(u); if (u.prefs) setPrefs(u.prefs); refreshStats(); }} />
         )}
         {user && resuming && screen === "home" && (
           <div className="screen resuming">
@@ -282,7 +327,7 @@ export default function App() {
         {user && !resuming && screen === "home" && (
           <Home key="home" user={user} stats={stats} status={status} initialCode={initialCode}
             requests={friends.data?.incoming?.length || 0}
-            onLogout={logout} onFriends={() => setScreen("friends")} onHistory={() => setScreen("history")}
+            onLogout={logout} onStyle={() => setStyleOpen(true)} onFriends={() => setScreen("friends")} onHistory={() => setScreen("history")}
             onPick={(m) => { setMode(m); setScreen("setup"); }}
             onQuick={() => send({ type: "quick" })}
             onJoin={joinRoom} />
@@ -303,17 +348,28 @@ export default function App() {
             onStart={() => send({ type: "start" })}
             onAddBot={(color) => send({ type: "add_bot", color })}
             onRemove={(color) => send({ type: "remove_seat", color })}
-            onLeave={requestLeave} />
+            onLeave={requestLeave} chat={roomChat} />
         )}
         {user && screen === "game" && st?.game && (
           <GameScreen key="game" view={view} send={send} onLeave={requestLeave}
-            clockOffset={clockOffset} bubbles={bubbles}
+            clockOffset={clockOffset} bubbles={bubbles} reactions={reactions} onStyle={() => setStyleOpen(true)}
+            chat={roomChat}
             voiceSlot={voiceSlot && <VoiceBar compact voice={voice} roster={roster} mePeer={st.me_peer} onJoin={joinVoice}
               onLeave={() => stopVoice(true)} onMute={() => voiceRef.current?.setMuted(!voice.muted)}
               onDeafen={() => voiceRef.current?.setDeafened(!voice.deafened)} />}
             speaking={speaking} voiceMembers={voiceMembers} />
         )}
       </>
+
+      {roomChat && (screen === "lobby" || screen === "game") && (
+        <ChatPanel open={chat.open} onClose={() => setChat((c) => ({ ...c, open: false }))}
+          messages={chat.messages} mine={st.you}
+          players={st.players.filter((p) => !p.empty && !p.bot && !p.left)}
+          onSend={(text) => send({ type: "message", text })} />
+      )}
+
+      <StylePicker open={styleOpen} onClose={() => setStyleOpen(false)}
+        onChange={(patch) => { sound.click(); setPrefs(patch); send({ type: "style", ...getPrefs() }); }} />
 
       <ConfirmModal open={!!confirm} title={confirm?.title} text={confirm?.text}
         confirmLabel="Leave" onConfirm={leave} onCancel={() => setConfirm(null)} />

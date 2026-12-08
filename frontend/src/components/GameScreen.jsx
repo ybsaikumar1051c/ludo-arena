@@ -1,12 +1,148 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { COLORS, HEX, QUAD_INDEX } from "../lib/board.js";
 import { sound } from "../lib/sound.js";
 import Board from "./Board.jsx";
 import PlayerPanel from "./PlayerPanel.jsx";
 import { screenAnim } from "./Screens.jsx";
+import { COOLDOWN_MS, QUICK_MESSAGES, REACTION_GROUPS, SUGGEST } from "../lib/reactions.js";
+import { ChatButton } from "./ChatPanel.jsx";
+import { Portal, useAnchor } from "./Overlay.jsx";
 
-const QUICK_CHAT = ["👍", "😂", "😎", "😡", "🎉", "😭", "Nice move!", "Hurry up!", "Good game", "Oops!"];
+/** ⚙️ menu: sound on/off and dice & theme (keeps the top bar short on phones). */
+function SettingsMenu({ onStyle }) {
+  const [open, setOpen] = useState(false);
+  const [muted, setMuted] = useState(sound.muted);
+  const [ref, pos] = useAnchor(open, 210);
+  return (
+    <>
+      <motion.button ref={ref} className={`icon ${open ? "open" : ""}`} whileTap={{ scale: 0.88 }}
+        onClick={() => setOpen((o) => !o)} title="Settings" aria-label="Settings" aria-expanded={open}>
+        ⚙️{muted && <span className="icon-dot" />}
+      </motion.button>
+      <Portal>
+        <AnimatePresence>
+          {open && pos && (
+            <>
+              <div key="bd" className="pop-backdrop" onClick={() => setOpen(false)} />
+              <motion.div key="m" className="menu-pop" style={{ top: pos.top, right: pos.right }}
+                initial={{ opacity: 0, y: -8, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }}>
+                <button onClick={() => setMuted(sound.toggle())}>
+                  <span>{muted ? "🔇" : "🔊"}</span> Sound <b className={`pill ${muted ? "off" : "on"}`}>{muted ? "Off" : "On"}</b>
+                </button>
+                <button onClick={() => { setOpen(false); onStyle(); }}>
+                  <span>🎨</span> Dice &amp; theme
+                </button>
+              </motion.div>
+            </>
+          )}
+        </AnimatePresence>
+      </Portal>
+    </>
+  );
+}
+
+/** Floating reactions button + panel (emoji groups and quick messages), with an anti-spam cooldown. */
+function Reactions({ send, view }) {
+  const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState(REACTION_GROUPS[0].key);
+  const [cool, setCool] = useState(0);            // id of the running cooldown, 0 = ready
+  const [suggest, setSuggest] = useState(null);
+  const coolTimer = useRef(null);
+  const [anchor, pos] = useAnchor(open, 340);
+  const st = view.st;
+
+  const fire = (msg) => {
+    if (cool) return;
+    send(msg);
+    setOpen(false);
+    setSuggest(null);
+    const id = Date.now();
+    setCool(id);
+    clearTimeout(coolTimer.current);
+    coolTimer.current = setTimeout(() => setCool(0), COOLDOWN_MS);
+  };
+  useEffect(() => () => clearTimeout(coolTimer.current), []);
+
+  // suggest a message after something happens to me
+  const ev = view.event;
+  useEffect(() => {
+    if (!ev || !st) return;
+    const mine = st.you;
+    const team = (c) => st.players.find((p) => p.color === c)?.team;
+    const ally = (c) => mine.includes(c) || (st.teams && mine.some((m) => team(m) === team(c)));
+    let key = null;
+    if (ev.kind === "capture") key = ally(ev.color) ? "capture" : ev.victims?.some((c) => mine.includes(c)) ? "captured" : null;
+    else if (ev.kind === "six") key = mine.includes(ev.color) ? "six" : ally(ev.color) ? null : "oppSix";
+    else if (ev.kind === "home") key = mine.includes(ev.color) ? "home" : null;
+    else if (ev.kind === "over") {
+      const g = st.game;
+      if (st.teams) key = mine.some((c) => team(c) === g.winner_team) ? "teamWin" : null;
+      else key = mine.includes(g.ranks?.[0]) ? "win" : null;
+    }
+    if (!key) return;
+    setSuggest({ text: SUGGEST[key], id: ev.id });
+    const t = setTimeout(() => setSuggest((s) => (s?.id === ev.id ? null : s)), 4500);
+    return () => clearTimeout(t);
+  }, [ev?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const group = REACTION_GROUPS.find((g) => g.key === tab);
+  return (
+    <>
+      <Portal>
+      <AnimatePresence>
+        {suggest && !cool && !open && (
+          <motion.button key={suggest.id} className="suggest-chip"
+            initial={{ opacity: 0, y: 20, scale: 0.7 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, scale: 0.7 }}
+            onClick={() => fire({ type: "chat", text: suggest.text })}>
+            {suggest.text} <b>➤</b>
+          </motion.button>
+        )}
+      </AnimatePresence>
+      </Portal>
+      <motion.button ref={anchor} className={`icon react-btn ${cool ? "cooling" : ""} ${open ? "open" : ""}`} whileTap={{ scale: 0.88 }}
+        onClick={() => !cool && setOpen((o) => !o)} title="Reactions" aria-label="Reactions">
+        {cool ? <span key={cool} className="cool-ring" style={{ animationDuration: `${COOLDOWN_MS}ms` }} /> : null}
+        <span className="fab-emoji">😀</span>
+      </motion.button>
+      <Portal>
+      <AnimatePresence>
+        {open && pos && <div key="bd" className="pop-backdrop" onClick={() => setOpen(false)} />}
+        {open && pos && (
+          <motion.div key="p" className="react-panel" style={{ top: pos.top, right: pos.right }} initial={{ opacity: 0, y: 30, scale: 0.92 }} animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 30, scale: 0.92 }} transition={{ type: "spring", stiffness: 420, damping: 30 }}>
+            <div className="rp-tabs">
+              {REACTION_GROUPS.map((g) => (
+                <button key={g.key} className={tab === g.key ? "on" : ""} onClick={() => setTab(g.key)} title={g.title}>{g.icon}</button>
+              ))}
+              <button className={tab === "chat" ? "on" : ""} onClick={() => setTab("chat")} title="Messages">💬</button>
+            </div>
+            <div className="rp-title">{group ? group.title : "Quick messages"}</div>
+            {group ? (
+              <div className="rp-grid">
+                {group.items.map((r, i) => (
+                  <motion.button key={r.id} onClick={() => fire({ type: "react", id: r.id })}
+                    initial={{ opacity: 0, scale: 0.5 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: i * 0.025 }}
+                    whileHover={{ scale: 1.08 }} whileTap={{ scale: 0.9 }}>
+                    <span className="rp-emoji">{r.emoji}</span>
+                    <small>{r.label}</small>
+                  </motion.button>
+                ))}
+              </div>
+            ) : (
+              <div className="rp-msgs">
+                {QUICK_MESSAGES.map((t) => (
+                  <button key={t} onClick={() => fire({ type: "chat", text: t })}>{t}</button>
+                ))}
+              </div>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+      </Portal>
+    </>
+  );
+}
 
 function Confetti() {
   return (
@@ -69,11 +205,9 @@ function Results({ st, onRematch, onHome }) {
   );
 }
 
-export default function GameScreen({ view, send, onLeave, clockOffset, bubbles, voiceSlot, speaking, voiceMembers }) {
+export default function GameScreen({ view, send, onLeave, clockOffset, bubbles, reactions, voiceSlot, speaking, voiceMembers, onStyle, chat }) {
   const st = view.st;
   const g = st.game;
-  const [chatOpen, setChatOpen] = useState(false);
-  const [muted, setMuted] = useState(sound.muted);
   const rotation = st.mode !== "local" && st.you.length ? QUAD_INDEX[st.you[0]] : 0;
   const myTurn = g && !g.over && st.you.includes(g.turn) && !view.busy;
   const canRoll = myTurn && g.phase === "roll";
@@ -102,7 +236,7 @@ export default function GameScreen({ view, send, onLeave, clockOffset, bubbles, 
         canRoll={canRoll && g.turn === p.color} onRoll={roll}
         deadline={g?.turn === p.color && !view.busy ? st.deadline : null}
         turnSeconds={st.rules.turn_seconds} clockOffset={clockOffset}
-        bubble={bubbles[p.color]} talking={speaking?.has(p.color)} voice={voiceMembers?.get(p.color)} />
+        bubble={bubbles[p.color]} reaction={reactions?.[p.color]} talking={speaking?.has(p.color)} voice={voiceMembers?.get(p.color)} />
     );
   };
 
@@ -124,10 +258,9 @@ export default function GameScreen({ view, send, onLeave, clockOffset, bubbles, 
           {st.teams && <span className="tag">Teams</span>}
         </div>
         {voiceSlot}
-        <button className="icon" onClick={() => setMuted(sound.toggle())} title="Sound">{muted ? "🔇" : "🔊"}</button>
-        {st.mode !== "local" && st.mode !== "bots" && (
-          <button className="icon" onClick={() => setChatOpen((o) => !o)} title="Chat">💬</button>
-        )}
+        {st.mode !== "local" && <Reactions send={send} view={view} />}
+        {chat && <ChatButton unread={chat.unread} open={chat.open} onClick={chat.toggle} />}
+        <SettingsMenu onStyle={onStyle} />
       </header>
 
       <div className="table">
@@ -143,15 +276,6 @@ export default function GameScreen({ view, send, onLeave, clockOffset, bubbles, 
         </motion.div>
       </div>
 
-      <AnimatePresence>
-        {chatOpen && (
-          <motion.div className="chat-pop" initial={{ opacity: 0, y: -10, scale: 0.9 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }}>
-            {QUICK_CHAT.map((t) => (
-              <button key={t} onClick={() => { send({ type: "chat", text: t }); setChatOpen(false); }}>{t}</button>
-            ))}
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       <AnimatePresence>
         {g?.over && !view.busy && (

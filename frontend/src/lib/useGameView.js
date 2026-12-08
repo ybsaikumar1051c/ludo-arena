@@ -31,10 +31,15 @@ export function useGameView({ onToast }) {
     setView(cur.current);
   }, []);
 
-  const effect = useCallback((kind, point, color) => {
+  const effect = useCallback((kind, point, color, extra = {}, ms = 1200) => {
     const id = ++animId.current;
-    update((v) => ({ ...v, effects: [...v.effects, { id, kind, point, color }] }));
-    setTimeout(() => update((v) => ({ ...v, effects: v.effects.filter((e) => e.id !== id) })), 1200);
+    update((v) => ({ ...v, effects: [...v.effects, { id, kind, point, color, ...extra }] }));
+    setTimeout(() => update((v) => ({ ...v, effects: v.effects.filter((e) => e.id !== id) })), ms);
+  }, [update]);
+
+  // Last notable thing that happened, for reaction suggestions
+  const event = useCallback((kind, color, extra = {}) => {
+    update((v) => ({ ...v, event: { id: ++animId.current, kind, color, ...extra } }));
   }, [update]);
 
   const apply = useCallback((st) => {
@@ -71,8 +76,8 @@ export function useGameView({ onToast }) {
       update((v) => ({ ...v, rolling: { color: last.color, value: last.dice, n: g.version } }));
       await sleep(700);
       update((v) => ({ ...v, rolling: null, dice: { ...v.dice, [last.color]: last.dice } }));
-      if (last.dice === 6 && !last.cancelled) sound.six();
-      if (last.cancelled) onToast?.("Three 6s in a row — turn lost!", "warn");      apply(st);
+      if (last.cancelled) onToast?.("Three 6s in a row — turn lost!", "warn");
+      apply(st);
       return;
     }
 
@@ -90,7 +95,8 @@ export function useGameView({ onToast }) {
 
       if (last.captured.length) {
         sound.capture();
-        effect("capture", posToPoint(owner, to, token), owner);
+        // mark the square where the pawn was killed (no popup)
+        effect("kill", posToPoint(owner, to, token), owner, { victims: last.captured.map((c) => c.color) }, 1300);
         update((v) => {
           const tokens = { ...v.tokens };
           for (const c of last.captured) {
@@ -105,15 +111,14 @@ export function useGameView({ onToast }) {
       }
       if (last.home) {
         sound.home();
-        effect("home", posToPoint(owner, to, token), owner);
       }
       if (last.finished) onToast?.(`${nameOf(st, last.finished)} brought all tokens home!`, "good");
       apply(st);
-      if (g.over) sound.win();
+      if (g.over) { sound.win(); event("over", owner); }
       return;
     }
     apply(st);
-  }, [apply, effect, onToast, update]);
+  }, [apply, effect, event, onToast, update]);
 
   const pump = useCallback(async () => {
     if (running.current) return;
@@ -132,7 +137,7 @@ export function useGameView({ onToast }) {
 
   const reset = useCallback(() => {
     queue.current = [];
-    update(() => ({ st: null, tokens: {}, rolling: null, dice: {}, effects: [], busy: false }));
+    update(() => ({ st: null, tokens: {}, rolling: null, dice: {}, effects: [], busy: false, event: null }));
   }, [update]);
 
   return { view, push, reset };

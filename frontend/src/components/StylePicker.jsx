@@ -1,0 +1,69 @@
+import { useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { DICE_SKINS, THEMES, usePrefs } from "../lib/styles.js";
+import { DiePreview } from "./Dice.jsx";
+
+function MiniBoard() {
+  return (
+    <div className="mini-board">
+      <i className="q green" /><i className="lane" /><i className="q yellow" />
+      <i className="lane" /><i className="mid" /><i className="lane" />
+      <i className="q red" /><i className="lane" /><i className="q blue" />
+    </div>
+  );
+}
+
+/** Choose a dice skin and a board theme / wallpaper. */
+export default function StylePicker({ open, onClose, onChange }) {
+  const prefs = usePrefs();
+  const [tab, setTab] = useState("dice");
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div className="overlay style-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+          onClick={onClose}>
+          <motion.div className="card style-picker" onClick={(e) => e.stopPropagation()}
+            initial={{ y: 60, scale: 0.9 }} animate={{ y: 0, scale: 1 }} exit={{ y: 60, scale: 0.9 }}
+            transition={{ type: "spring", stiffness: 320, damping: 26 }}>
+            <div className="sp-head">
+              <h2>🎨 Your style</h2>
+              <button className="back" onClick={onClose} aria-label="Close">✕</button>
+            </div>
+            <div className="seg">
+              <button className={tab === "dice" ? "on" : ""} onClick={() => setTab("dice")}>🎲 Dice</button>
+              <button className={tab === "theme" ? "on" : ""} onClick={() => setTab("theme")}>🖼️ Theme</button>
+            </div>
+            {tab === "dice" ? (
+              <div className="sp-grid">
+                {DICE_SKINS.map((d, i) => (
+                  <motion.button key={d.id} className={`sp-item ${prefs.dice === d.id ? "on" : ""}`}
+                    initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }}
+                    whileTap={{ scale: 0.92 }} onClick={() => onChange({ dice: d.id })}>
+                    <motion.div animate={prefs.dice === d.id ? { rotate: [0, -12, 12, 0] } : {}} transition={{ duration: 0.5 }}>
+                      <DiePreview skin={d.id} n={(i % 6) + 1} />
+                    </motion.div>
+                    <span>{d.name}</span>
+                    {prefs.dice === d.id && <b className="tick">✓</b>}
+                  </motion.button>
+                ))}
+              </div>
+            ) : (
+              <div className="sp-grid themes">
+                {THEMES.map((t, i) => (
+                  <motion.button key={t.id} className={`sp-item ${prefs.theme === t.id ? "on" : ""}`}
+                    initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }}
+                    whileTap={{ scale: 0.94 }} onClick={() => onChange({ theme: t.id })}>
+                    <div className="theme-swatch" data-theme={t.id}><MiniBoard /></div>
+                    <span>{t.name}</span>
+                    {prefs.theme === t.id && <b className="tick">✓</b>}
+                  </motion.button>
+                ))}
+              </div>
+            )}
+            <p className="muted sp-note">Other players see your dice. Saved to your account.</p>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
