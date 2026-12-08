@@ -258,3 +258,75 @@ def test_ice_endpoint_requires_login():
         _, token = register(client)
         servers = client.get("/api/ice", headers=H(token)).json()["ice_servers"]
         assert isinstance(servers, list)
+
+
+def test_reactions_style_and_cooldown(monkeypatch):
+    monkeypatch.setattr(rooms, "REACT_COOLDOWN", 0.3)
+    with TestClient(asgi_app) as client:
+        a, ta = register(client)
+        b, tb = register(client)
+        wa, wb = auth_ws(client, ta), auth_ws(client, tb)
+        try:
+            wa.send_json({"type": "create", "mode": "online", "players": 2})
+            code = recv_until(wa, "state")["code"]
+            wb.send_json({"type": "join", "code": code})
+            recv_until(wb, "state")
+
+            # a known reaction reaches everyone, an unknown one is dropped
+            wa.send_json({"type": "react", "id": "fire"})
+            r = recv_until(wb, "react")
+            assert r == {"type": "react", "color": "red", "name": a, "id": "fire"}
+            time.sleep(0.35)
+            wa.send_json({"type": "react", "id": "<script>"})
+            wa.send_json({"type": "chat", "text": "Gotcha!"})        # accepted: the bad one didn't count
+            assert recv_until(wb, "chat")["text"] == "Gotcha!"
+            wa.send_json({"type": "react", "id": "lol"})             # within the cooldown: ignored
+            time.sleep(0.35)
+            wa.send_json({"type": "react", "id": "clap"})
+            assert recv_until(wb, "react")["id"] == "clap"          # 'lol' never arrived
+
+            # dice skin: saved to the account, shown to the other player, bad values ignored
+            wb.send_json({"type": "style", "dice": "galaxy", "theme": "ocean"})
+            assert recv_until(wb, "prefs")["prefs"] == {"dice": "galaxy", "theme": "ocean"}
+            st = recv_until(wa, "state", lambda m: m["players"][1].get("dice") == "galaxy")
+            assert st["players"][0]["dice"] == "classic"
+            wb.send_json({"type": "style", "dice": "hacked", "theme": "nope"})
+            assert recv_until(wb, "prefs")["prefs"] == {"dice": "galaxy", "theme": "ocean"}
+            me = client.get("/api/me", headers=H(tb)).json()["user"]
+            assert me["prefs"] == {"dice": "galaxy", "theme": "ocean"}
+            login = client.post("/api/login", json={"username": b, "password": "secret1"}).json()
+            assert login["user"]["prefs"]["dice"] == "galaxy"
+        finally:
+            wa.__exit__(None, None, None)
+            wb.__exit__(None, None, None)
+
+
+def test_group_chat_history_and_rate_limit():
+    with TestClient(asgi_app) as client:
+        a, ta = register(client)
+        b, tb = register(client)
+        wa, wb = auth_ws(client, ta), auth_ws(client, tb)
+        try:
+            wa.send_json({"type": "create", "mode": "online", "players": 2})
+            code = recv_until(wa, "state")["code"]
+            wa.send_json({"type": "message", "text": "  hello   there  "})
+            assert recv_until(wa, "message")["text"] == "hello there"
+
+            # b joins later and still sees the earlier message
+            wb.send_json({"type": "join", "code": code})
+            hist = recv_until(wb, "chat_history")["messages"]
+            assert [(m["name"], m["text"]) for m in hist] == [(a, "hello there")]
+
+            wb.send_json({"type": "message", "text": "x" * 500})
+            m = recv_until(wa, "message")
+            assert m["name"] == b and m["color"] == "yellow" and len(m["text"]) == 200
+
+            for i in range(4):                       # a already sent 1: 5 in the window is fine...
+                wa.send_json({"type": "message", "text": f"m{i}"})
+                recv_until(wa, "message")
+            wa.send_json({"type": "message", "text": "spam"})   # ...the 6th is refused
+            assert "Slow down" in recv_until(wa, "error")["message"]
+            wa.send_json({"type": "message", "text": "   "})     # blank: ignored silently
+        finally:
+            wa.__exit__(None, None, None)
+            wb.__exit__(None, None, None)

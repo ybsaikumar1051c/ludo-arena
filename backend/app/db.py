@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 import asyncpg
 
 from .config import db_settings
+from .style import clean_prefs
 
 TOKEN_DAYS = 30
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{3,16}$")
@@ -71,11 +72,19 @@ CREATE TABLE IF NOT EXISTS game_players (
 );
 CREATE INDEX IF NOT EXISTS game_players_user ON game_players (user_id);
 ALTER TABLE game_players ADD COLUMN IF NOT EXISTS left_game BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS prefs TEXT NOT NULL DEFAULT '{}';
 """
 
 
 class DBError(Exception):
     """A user-facing problem (bad username, wrong password, ...)."""
+
+
+def _prefs(raw: str | None) -> dict:
+    try:
+        return clean_prefs(json.loads(raw or "{}"))
+    except ValueError:
+        return clean_prefs(None)
 
 
 def hash_password(password: str) -> str:
@@ -142,15 +151,16 @@ class Database:
                 username, hash_password(password))
         except asyncpg.UniqueViolationError:
             raise DBError("That username is taken")
-        return dict(row), await self.new_token(row["id"])
+        return {**dict(row), "prefs": clean_prefs(None)}, await self.new_token(row["id"])
 
     async def login(self, username: str, password: str) -> tuple[dict, str]:
         row = await self.pool.fetchrow(
-            "SELECT id, username, password_hash FROM users WHERE lower(username) = lower($1)",
+            "SELECT id, username, password_hash, prefs FROM users WHERE lower(username) = lower($1)",
             (username or "").strip())
         if not row or not verify_password(password or "", row["password_hash"]):
             raise DBError("Wrong username or password")
-        return {"id": row["id"], "username": row["username"]}, await self.new_token(row["id"])
+        user = {"id": row["id"], "username": row["username"], "prefs": _prefs(row["prefs"])}
+        return user, await self.new_token(row["id"])
 
     async def new_token(self, user_id: int) -> str:
         token = secrets.token_urlsafe(32)
@@ -164,9 +174,14 @@ class Database:
         if not token:
             return None
         row = await self.pool.fetchrow(
-            """SELECT u.id, u.username FROM auth_tokens t JOIN users u ON u.id = t.user_id
+            """SELECT u.id, u.username, u.prefs FROM auth_tokens t JOIN users u ON u.id = t.user_id
                WHERE t.token_hash = $1 AND t.expires_at > now()""", _token_hash(token))
-        return dict(row) if row else None
+        if not row:
+            return None
+        return {"id": row["id"], "username": row["username"], "prefs": _prefs(row["prefs"])}
+
+    async def set_prefs(self, user_id: int, prefs: dict) -> None:
+        await self.pool.execute("UPDATE users SET prefs = $2 WHERE id = $1", user_id, json.dumps(prefs))
 
     async def logout(self, token: str) -> None:
         await self.pool.execute("DELETE FROM auth_tokens WHERE token_hash = $1", _token_hash(token))

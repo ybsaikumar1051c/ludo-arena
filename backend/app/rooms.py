@@ -6,6 +6,7 @@ import logging
 import secrets
 import string
 import time
+from collections import deque
 from datetime import datetime, timezone
 from typing import Any
 
@@ -13,6 +14,7 @@ from fastapi import WebSocket
 
 from . import bot
 from .ice import IceService
+from .style import REACT_COOLDOWN, REACTIONS, clean_prefs
 from .game import COLORS, HOME, SEATS_BY_COUNT, TEAM_OF, Game, GameError, Player, Rules
 
 log = logging.getLogger("ludo.rooms")
@@ -23,6 +25,10 @@ DISCONNECT_FORFEIT_SECONDS = 60  # a player gone this long during a game forfeit
 MODES = ("online", "quick", "bots", "local")
 BOT_NAMES = ["Ava", "Kai", "Zoe", "Leo", "Mia", "Raj", "Ivy", "Max", "Noor", "Sam"]
 PUBLIC_ACTIONS = {"ping", "auth"}
+CHAT_MAX_LEN = 200           # characters per group-chat message
+CHAT_HISTORY = 50            # messages a room remembers (shown again after a reload)
+CHAT_BURST = 5               # at most this many messages...
+CHAT_WINDOW = 10.0           # ...per this many seconds
 
 
 class Connection:
@@ -31,6 +37,8 @@ class Connection:
         self.user: dict | None = None          # {"id", "username"} once authenticated
         self.session: str | None = None
         self.room: Room | None = None
+        self.last_react = 0.0                  # anti-spam for reactions / quick chat
+        self.msg_times: deque[float] = deque(maxlen=CHAT_BURST)   # recent typed chat messages
         self._lock = asyncio.Lock()
 
     async def send(self, data: dict) -> None:
@@ -65,6 +73,9 @@ class Room:
         self.conns: dict[str, Connection] = {}          # session -> live connection
         self.peers: dict[str, str] = {}                 # session -> public voice peer id
         self.voice: dict[str, dict] = {}                # session -> {"muted": bool}
+        self.skins: dict[str, str] = {}                 # session -> dice skin the others see
+        self.chat_log: deque[dict] = deque(maxlen=CHAT_HISTORY)   # group chat, newest last
+        self.chat_seq = 0
         self.game: Game | None = None
         self.started_at: datetime | None = None
         self.saved = False
@@ -278,6 +289,7 @@ class Room:
                 "tokens": p.tokens, "rank": p.rank,
                 "team": TEAM_OF[c] if self.teams else None,
                 "home": sum(t == HOME for t in p.tokens),
+                "dice": "classic" if p.is_bot else self.skins.get(p.session, "classic"),
             })
         return {
             "type": "state",
@@ -388,12 +400,15 @@ class Manager:
             room.voice.pop(session, None)
         conn.session, conn.room = session, room
         room.conns[session] = conn
+        if conn.user:
+            room.skins[session] = conn.user.get("prefs", {}).get("dice", "classic")
         pending = room.forfeit_tasks.pop(session, None)
         if pending:
             pending.cancel()
         for c in room.controls(session):
             room.seats[c].connected = True
         await conn.send({"type": "joined", "code": room.code, "session": session})
+        await conn.send({"type": "chat_history", "messages": list(room.chat_log)})
         if conn.user:
             asyncio.create_task(self.notify_friends(conn.user["id"]))
 
@@ -604,15 +619,61 @@ class Manager:
         room.apply_move(idx)
         await room.update()
 
-    async def on_chat(self, conn: Connection, msg: dict) -> None:
+    def _speaker(self, conn: Connection) -> tuple[Room, str] | None:
+        """Room + seat colour a reaction/chat line comes from, or None if muted by the cooldown."""
         room = self.require_room(conn)
-        text = " ".join(str(msg.get("text", "")).split())[:60]
         mine = room.controls(conn.session)
-        if not text or not mine:
-            return
+        now = time.monotonic()
+        if not mine or now - conn.last_react < REACT_COOLDOWN:
+            return None
+        conn.last_react = now
         color = room.game.current if room.game and room.game.current in mine else mine[0]
-        await room.send_all({"type": "chat", "color": color,
-                             "name": room.seats[color].name, "text": text})
+        return room, color
+
+    async def on_chat(self, conn: Connection, msg: dict) -> None:
+        text = " ".join(str(msg.get("text", "")).split())[:60]
+        who = text and self._speaker(conn)
+        if who:
+            room, color = who
+            await room.send_all({"type": "chat", "color": color, "name": room.seats[color].name, "text": text})
+
+    async def on_message(self, conn: Connection, msg: dict) -> None:
+        """Typed group-chat message to everyone in the room."""
+        room = self.require_room(conn)
+        mine = room.controls(conn.session)
+        text = " ".join(str(msg.get("text", "")).split())[:CHAT_MAX_LEN]
+        if not mine or not text:
+            return
+        now = time.monotonic()
+        if len(conn.msg_times) == CHAT_BURST and now - conn.msg_times[0] < CHAT_WINDOW:
+            raise GameError("Slow down — too many messages")
+        conn.msg_times.append(now)
+        room.chat_seq += 1
+        seat = room.seats[mine[0]]
+        entry = {"id": room.chat_seq, "color": mine[0], "name": seat.name, "text": text,
+                 "ts": int(time.time() * 1000)}
+        room.chat_log.append(entry)
+        await room.send_all({"type": "message", **entry})
+
+    async def on_react(self, conn: Connection, msg: dict) -> None:
+        rid = msg.get("id")
+        who = rid in REACTIONS and self._speaker(conn)
+        if who:
+            room, color = who
+            await room.send_all({"type": "react", "color": color, "name": room.seats[color].name, "id": rid})
+
+    async def on_style(self, conn: Connection, msg: dict) -> None:
+        """Save dice skin / theme to the account and show the new dice to everyone in the room."""
+        prefs = clean_prefs(msg, conn.user.get("prefs"))
+        if self.db:
+            await self.db.set_prefs(conn.user["id"], prefs)
+        for c in self.online.get(conn.user["id"], {conn}):
+            c.user["prefs"] = prefs
+            await c.send({"type": "prefs", "prefs": prefs})
+            room = c.room
+            if room and c.session and room.code in self.rooms and room.skins.get(c.session) != prefs["dice"]:
+                room.skins[c.session] = prefs["dice"]
+                await room.broadcast()
 
     # ----------------------------------------------------------------- invites
     async def on_invite(self, conn: Connection, msg: dict) -> None:
