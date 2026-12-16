@@ -229,6 +229,7 @@ export default function GameScreen({ view, send, onLeave, clockOffset, bubbles, 
 
   useEffect(() => {
     const onKey = (e) => {
+      if (e.target.closest?.("input, textarea, select, button")) return;      // typing a chat message, not rolling
       if (e.code === "Space" && canRoll) { e.preventDefault(); roll(); }
     };
     window.addEventListener("keydown", onKey);

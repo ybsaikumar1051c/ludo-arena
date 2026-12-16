@@ -6,7 +6,7 @@
 // links are called again, and a microphone taken by another app is reopened.
 
 const REJOIN_MS = 2000;           // at most one "I'm in voice" announcement per this time
-const CONNECT_TIMEOUT_MS = 12000; // a call still not connected after this is treated as failed
+const CONNECT_TIMEOUT_MS = 12000; // a call that makes no progress for this long has failed
 const DROPPED_MS = 3000;          // a short network blip heals by itself within this time
 const TROUBLE_AFTER = 2;          // failed calls in a row before the player is told
 
@@ -154,7 +154,11 @@ export class VoiceChat {
     const peer = { pc, call, audio: null, pendingIce: [], meter: null, work: Promise.resolve(), timer: null };
     this.peers.set(id, peer);
     const failAfter = (ms) => { clearTimeout(peer.timer); peer.timer = setTimeout(() => this.failed(id, peer), ms); };
-    failAfter(CONNECT_TIMEOUT_MS);
+    // slow phones and networks get more time after each failed call, and whenever the other side answers
+    peer.progress = () => {
+      if (pc.connectionState !== "connected") failAfter(CONNECT_TIMEOUT_MS + 8000 * Math.min(3, this.fails.get(id) || 0));
+    };
+    peer.progress();
     this.stream.getTracks().forEach((t) => pc.addTrack(t, this.stream));
     pc.onicecandidate = (e) => {
       if (e.candidate) this.send({ type: "rtc", to: id, data: { call, candidate: e.candidate.toJSON() } });
@@ -224,6 +228,7 @@ export class VoiceChat {
     if (data.sdp?.type === "offer" && (!peer || peer.call !== data.call)) peer = this.connect(from, false, data.call);
     if (!peer || peer.call !== data.call) return;                  // leftovers of an earlier call
     // one message at a time, in order
+    if (data.sdp) peer.progress();
     peer.work = peer.work.then(() => this.handle(from, peer, data)).catch((e) => console.warn("voice signalling error", e));
   }
 

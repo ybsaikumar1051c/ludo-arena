@@ -23,7 +23,7 @@ export function ChatButton({ unread, onClick, open }) {
   );
 }
 
-/** Group chat for everyone in the room: bottom sheet on phones, side panel on bigger screens. */
+/** Group chat for everyone in the room: a popup in the middle of the screen. */
 export default function ChatPanel({ open, onClose, messages, mine, onSend, players }) {
   const [text, setText] = useState("");
   const list = useRef(null);
@@ -58,9 +58,9 @@ export default function ChatPanel({ open, onClose, messages, mine, onSend, playe
             <motion.div key="bd" className="chat-backdrop" onClick={onClose}
               initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
             <motion.div key="panel" className="chat-panel" style={{ "--kb": `${kb}px` }}
-              initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 40, opacity: 0 }}
+              initial={{ scale: 0.85, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
               transition={{ type: "spring", stiffness: 380, damping: 32 }}
-              role="dialog" aria-label="Room chat">
+              role="dialog" aria-modal="true" aria-label="Room chat">
               <div className="chat-head">
                 <div>
                   <b>Room chat</b>

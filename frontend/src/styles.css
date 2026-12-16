@@ -595,12 +595,12 @@ button { touch-action: manipulation; }
 }
 
 /* ================= group chat ================= */
-.chat-backdrop { position: fixed; inset: 0; z-index: 85; background: rgba(10, 6, 30, 0.45); }
-.chat-panel {
-  position: fixed; z-index: 86; left: 0; right: 0; bottom: var(--kb, 0px);
-  height: min(70dvh, 560px); max-height: calc(100dvh - var(--kb, 0px) - 40px);
-  background: var(--s1); color: var(--ink); border-radius: 22px 22px 0 0; display: flex; flex-direction: column;
-  box-shadow: 0 -12px 40px rgba(0,0,0,0.4); padding-bottom: env(safe-area-inset-bottom);
+.chat-backdrop { position: fixed; inset: 0; z-index: 85; background: rgba(5, 10, 30, 0.66); }
+.chat-panel {                 /* a popup in the middle of the space above the on-screen keyboard */
+  position: fixed; z-index: 86; left: 0; right: 0; top: env(safe-area-inset-top); bottom: calc(var(--kb, 0px) + env(safe-area-inset-bottom)); margin: auto;
+  width: min(440px, calc(100vw - 24px)); height: min(560px, calc(100dvh - var(--kb, 0px) - 32px));
+  background: var(--s1); color: var(--ink); border-radius: 22px; display: flex; flex-direction: column; overflow: hidden;
+  box-shadow: 0 20px 60px rgba(0,0,0,0.5);
 }
 .chat-head { display: flex; align-items: center; gap: 10px; padding: 14px 14px 10px; border-bottom: 1px solid var(--line); }
 .chat-head > div { flex: 1; min-width: 0; }
@@ -634,24 +634,10 @@ button { touch-action: manipulation; }
 }
 .chat-input button:disabled { background: var(--s3); box-shadow: none; }
 
-/* bigger screens: a floating side panel instead of a bottom sheet */
-@media (min-width: 760px) and (min-height: 561px) {
-  .chat-backdrop { background: transparent; }
-  .chat-panel {
-    left: auto; right: max(16px, env(safe-area-inset-right)); bottom: 16px; width: 360px;
-    height: min(560px, calc(100dvh - 96px)); border-radius: 22px; box-shadow: 0 16px 48px rgba(0,0,0,0.45);
-  }
-}
-/* phones held sideways: a full-height drawer on the right */
-@media (orientation: landscape) and (max-height: 560px) {
-  .chat-panel {
-    left: auto; right: 0; top: 0; bottom: var(--kb, 0px); width: min(380px, 55vw); height: auto; max-height: none;
-    border-radius: 22px 0 0 22px; padding-right: env(safe-area-inset-right);
-  }
-  .chat-head { padding: 8px 12px 6px; }
-  .chat-input { padding: 6px 10px 8px; }
-  .chat-input button { width: 40px; height: 40px; }
-  .chat-input input { padding: 8px 14px; }
+@media (max-height: 560px) {    /* short screens: give the messages the room */
+  .chat-panel { width: min(560px, calc(100vw - 24px)); height: calc(100dvh - var(--kb, 0px) - 16px); }
+  .chat-head { padding: 6px 12px; } .chat-head .back { width: 38px; height: 38px; }
+  .chat-input { padding: 6px 10px 8px; } .chat-input button { width: 40px; height: 40px; } .chat-input input { padding: 8px 14px; }
 }
 
 /* touch: iOS zooms into inputs smaller than 16px */
@@ -752,6 +738,7 @@ button { touch-action: manipulation; }
 .home-foot .nav-row .btn { padding: 8px 4px; }
 .home-foot .join { margin: 0; }
 .home-foot .join input { min-width: 0; background: var(--s1); }
+input::placeholder { color: var(--muted); opacity: 1; }
 .join input::placeholder { text-transform: none; letter-spacing: normal; color: var(--muted); }
 .conn { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0; font-size: 13px; color: #cfd8f5; }
 .conn i { width: 9px; height: 9px; border-radius: 50%; background: #17c877; }
@@ -919,11 +906,11 @@ button { touch-action: manipulation; }
   .home-grid > .logo { flex-direction: row; gap: 12px; }
   .home-grid .mark { width: 46px; } .home-grid .wordmark { font-size: 25px; }
   .mode-board { aspect-ratio: 1; } .mode b { font-size: clamp(13px, 2.3vw, 18px); } .mode small { font-size: 12px; } .mode-pawns .pawn { width: 30px; }
-  .screen.auth { flex-direction: row; justify-content: center; align-items: center; gap: 5vw; }
-  .screen.auth::before, .screen.auth::after { content: none; }
-  .screen.auth .card { width: min(380px, 56vw); margin: auto 0; padding: 12px 16px; }
+  .auth .logo { flex-direction: row; gap: 10px; }
+  .screen.auth .card { width: min(440px, 100%); padding: 12px 16px; }
   .auth-title { display: none; } .auth .field { margin-bottom: 8px; } .auth .field input { padding: 8px 12px; }
-  .auth .mark { width: 80px; } .auth .wordmark { font-size: 32px; }
+  .auth .mark { width: 34px; } .auth .wordmark { font-size: 20px; } .screen.auth { gap: 8px; }
+  .auth .btn.big { margin-top: 8px; padding: 10px; }
   .screen.loading { gap: 10px; } .loading .mark { width: 60px; } .loading .wordmark { font-size: 28px; }
   .splash-mid { flex-direction: row; gap: 4vw; } .splash .wordmark { margin: 0; }
   .trophy { padding-top: 14px; } .trophy .pawn { width: 52px; }
