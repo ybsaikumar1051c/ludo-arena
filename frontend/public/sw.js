@@ -2,7 +2,8 @@
 // Pages are always fetched fresh (so every deploy shows up right away) and only fall back to
 // the cached copy when offline. Hashed build files and sounds never change, so they come
 // from the cache. The game server (API + live connection) is never touched.
-const CACHE = "ludo-arena-v2";
+// Every build gets its own cache (vite.config.js fills in the id); older ones are deleted on activate.
+const CACHE = "ludo-arena-__BUILD__";
 
 self.addEventListener("install", () => self.skipWaiting());
 
@@ -21,7 +22,7 @@ self.addEventListener("fetch", (event) => {
   if (req.mode === "navigate") {                       // the page itself: network first
     event.respondWith((async () => {
       try {
-        const fresh = await fetch(req);
+        const fresh = await fetch(req, { cache: "no-store" });
         (await caches.open(CACHE)).put("/", fresh.clone());
         return fresh;
       } catch {
