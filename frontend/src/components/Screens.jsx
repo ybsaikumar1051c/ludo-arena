@@ -3,43 +3,17 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { COLORS, HEX } from "../lib/board.js";
 import { sound } from "../lib/sound.js";
+import { useMedia } from "../lib/useMedia.js";
+import { usePrefs } from "../lib/styles.js";
+import { Icon, Logo, Pawn } from "./Art.jsx";
+import Dice from "./Dice.jsx";
+import { PawnLoader } from "./Loading.jsx";
 
 export const screenAnim = {
-  initial: { opacity: 0, scale: 0.96, y: 20 },
-  animate: { opacity: 1, scale: 1, y: 0 },
-  exit: { opacity: 0, scale: 0.96, y: -20, pointerEvents: "none" },
-  transition: { duration: 0.28 },
+  initial: { opacity: 0, y: 24 },
+  animate: { opacity: 1, y: 0 },
+  transition: { duration: 0.32, ease: [0.2, 0.8, 0.2, 1] },
 };
-
-function FloatingTokens() {
-  return (
-    <div className="floaters" aria-hidden>
-      {Array.from({ length: 14 }).map((_, i) => (
-        <motion.span key={i} className="floater"
-          style={{ left: `${(i * 37) % 100}%`, background: HEX[COLORS[i % 4]], width: 10 + (i % 4) * 6, height: 10 + (i % 4) * 6 }}
-          initial={{ y: "110vh", opacity: 0 }}
-          animate={{ y: "-15vh", opacity: [0, 0.6, 0.6, 0], rotate: 360 }}
-          transition={{ duration: 9 + (i % 5) * 2, repeat: Infinity, delay: i * 0.8, ease: "linear" }} />
-      ))}
-    </div>
-  );
-}
-
-export function Logo() {
-  return (
-    <motion.div className="logo" initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
-      transition={{ type: "spring", stiffness: 200, damping: 12 }}>
-      <div className="logo-grid">
-        {COLORS.map((c, i) => (
-          <motion.span key={c} style={{ background: HEX[c] }}
-            animate={{ rotate: [0, 90, 90, 0], borderRadius: ["22%", "50%", "50%", "22%"] }}
-            transition={{ duration: 3, repeat: Infinity, delay: i * 0.25, repeatDelay: 1.5 }} />
-        ))}
-      </div>
-      <h1>LUDO <span>ARENA</span></h1>
-    </motion.div>
-  );
-}
 
 function Btn({ children, className = "", ...rest }) {
   return (
@@ -50,43 +24,72 @@ function Btn({ children, className = "", ...rest }) {
   );
 }
 
+/** The menu is a Ludo board: one mode per base, with a die you can roll in the middle. */
+function ModeBoard({ online, onQuick, onPick }) {
+  const { dice } = usePrefs();
+  const small = useMedia("(max-width: 400px), (max-height: 560px)");
+  const [roll, setRoll] = useState({ n: 0, value: 6 });
+  const throwIt = () => {
+    sound.roll();
+    setRoll((r) => ({ n: r.n + 1, value: 1 + Math.floor(Math.random() * 6) }));
+  };
+  const modes = [
+    { id: "bots", color: "green", title: "Computer", text: "Play the bots", pawns: ["green"], go: () => onPick("bots") },
+    { id: "quick", color: "yellow", title: "Online", text: "Quick match", pawns: ["red", "yellow", "blue"], go: onQuick, off: !online },
+    { id: "online", color: "red", title: "Friends", text: "Private room", pawns: ["red", "green"], go: () => onPick("online"), off: !online },
+    { id: "local", color: "blue", title: "Pass & Play", text: "One device", pawns: ["blue", "yellow"], go: () => onPick("local") },
+  ];
+  return (
+    <nav className="mode-board" aria-label="Game modes">
+      {modes.map((m, i) => (
+        <button key={m.id} className={`mode mode-${m.color}`} style={{ "--i": i }} disabled={m.off}
+          onClick={() => { sound.click(); m.go(); }}>
+          <span className="mode-pawns">{m.pawns.map((c, k) => <Pawn key={k} color={c} />)}</span>
+          <b>{m.title}</b>
+          <small>{m.text}</small>
+        </button>
+      ))}
+      <div className="mode-die">
+        <Dice value={roll.value} rollKey={roll.n} size={small ? 32 : 46} clickable onRoll={throwIt} color="#101c42" skin={dice} />
+      </div>
+    </nav>
+  );
+}
+
+const CONNECTION = { online: "Connected", connecting: "Connecting to the game server…", offline: "Connection lost. Trying again…" };
+
 export function Home({ user, stats, requests, onLogout, onStyle, onFriends, onHistory, onPick, onQuick, onJoin, initialCode, status }) {
   const [code, setCode] = useState(initialCode || "");
+  const online = status === "online";
   return (
     <motion.section className="screen home" {...screenAnim}>
-      <FloatingTokens />
-      <Logo />
-      <div className="card">
-        <div className="me-chip">
+      <div className="home-grid">
+        <header className="me-chip">
           <span className="favatar big">{user.username[0].toUpperCase()}</span>
           <div className="me-info">
             <b>{user.username}</b>
             <small>{stats ? `${stats.wins} wins · ${stats.played} games` : "…"}</small>
           </div>
           <button className="mini ghost" onClick={onLogout}>Log out</button>
+        </header>
+        <Logo />
+        <ModeBoard online={online} onQuick={onQuick} onPick={onPick} />
+        <div className="home-foot">
+          <div className="nav-row">
+            <Btn className="dark small" onClick={onFriends}>
+              <Icon name="users" /> Friends
+              {requests > 0 && <motion.span className="count" initial={{ scale: 0 }} animate={{ scale: 1 }}>{requests}</motion.span>}
+            </Btn>
+            <Btn className="dark small" onClick={onHistory}><Icon name="chart" /> Stats</Btn>
+            <Btn className="dark small" onClick={onStyle}><Icon name="palette" /> Style</Btn>
+          </div>
+          <form className="join" onSubmit={(e) => { e.preventDefault(); if (code.trim()) onJoin(code.trim()); }}>
+            <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="Room code" aria-label="Room code" maxLength={6} />
+            <Btn type="submit" className="primary" disabled={!online || code.trim().length < 6}>Join</Btn>
+          </form>
+          <p className={`conn ${status}`}><i /> {CONNECTION[status]}</p>
         </div>
-        <div className="nav-row">
-          <Btn className="dark small" onClick={onFriends}>
-            👫 Friends
-            {requests > 0 && <motion.span className="count" initial={{ scale: 0 }} animate={{ scale: 1 }}>{requests}</motion.span>}
-          </Btn>
-          <Btn className="dark small" onClick={onHistory}>📊 Stats</Btn>
-          <Btn className="dark small" onClick={onStyle}>🎨 Style</Btn>
-        </div>
-        <div className="menu">
-          <Btn className="primary big" onClick={onQuick} disabled={status !== "online"}>
-            🌐 Play Online <small>Quick match</small>
-          </Btn>
-          <Btn className="green" onClick={() => onPick("bots")}>🤖 vs Computer</Btn>
-          <Btn className="yellow" onClick={() => onPick("local")}>👥 Pass &amp; Play</Btn>
-          <Btn className="blue" onClick={() => onPick("online")} disabled={status !== "online"}>🔒 Private Room · Play with Friends</Btn>
-        </div>
-        <form className="join" onSubmit={(e) => { e.preventDefault(); if (code.trim()) onJoin(code.trim()); }}>
-          <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="ROOM CODE" maxLength={6} />
-          <Btn type="submit" className="dark" disabled={status !== "online" || code.trim().length < 6}>Join</Btn>
-        </form>
       </div>
-      <p className={`conn ${status}`}>● {status === "online" ? "Connected" : status === "connecting" ? "Connecting…" : "Offline — retrying"}</p>
     </motion.section>
   );
 }
@@ -121,7 +124,7 @@ export function Setup({ mode, onBack, onCreate }) {
     <motion.section className="screen setup" {...screenAnim}>
       <div className="card wide">
         <div className="card-head">
-          <button className="back" onClick={onBack}>←</button>
+          <button className="back" onClick={onBack} aria-label="Back"><Icon name="back" /></button>
           <h2>{TITLES[mode]}</h2>
         </div>
         <div className="seg">
@@ -185,14 +188,14 @@ export function Lobby({ st, onStart, onAddBot, onRemove, onLeave, clockOffset, t
     <motion.section className="screen lobby" {...screenAnim}>
       <div className="card wide">
         <div className="card-head">
-          <button className="back" onClick={onLeave}>←</button>
+          <button className="back" onClick={onLeave} aria-label="Back"><Icon name="back" /></button>
           <h2>{st.mode === "quick" ? "Finding players…" : "Room"}</h2>
           {chat && <ChatButton unread={chat.unread} open={chat.open} onClick={chat.toggle} />}
         </div>
         {st.mode !== "quick" ? (
           <div className="code-box">
             <small>Share this code</small>
-            <motion.div className="code" initial={{ letterSpacing: "0.1em" }} animate={{ letterSpacing: "0.35em" }}>{st.code}</motion.div>
+            <div className="code" aria-label={st.code}>{st.code.split("").map((ch, i) => <i key={i} style={{ "--i": i }}>{ch}</i>)}</div>
             <div className="row">
               <Btn className="dark small" onClick={() => copy(st.code)}>Copy code</Btn>
               <Btn className="dark small" onClick={() => copy(link)}>Copy invite link</Btn>
@@ -200,7 +203,7 @@ export function Lobby({ st, onStart, onAddBot, onRemove, onLeave, clockOffset, t
           </div>
         ) : (
           <div className="searching">
-            <motion.div className="radar" animate={{ rotate: 360 }} transition={{ duration: 1.6, repeat: Infinity, ease: "linear" }} />
+            <PawnLoader />
             <p>{left !== null ? `Starting in ${left}s — empty seats get bots` : "Starting…"}</p>
           </div>
         )}
@@ -212,7 +215,7 @@ export function Lobby({ st, onStart, onAddBot, onRemove, onLeave, clockOffset, t
                 style={{ "--c": HEX[p.color] }} layout
                 initial={{ opacity: 0, x: -30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 30 }}
                 transition={{ delay: i * 0.05 }}>
-                <span className="dot" />
+                <Pawn color={p.color} />
                 <span className="sname">
                   {p.empty ? "Waiting…" : p.name}
                   {p.bot && " 🤖"}

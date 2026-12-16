@@ -17,7 +17,7 @@ export const DICE_SKINS = [
 ];
 
 export const THEMES = [
-  { id: "royal", name: "Royal Night" },
+  { id: "royal", name: "Arena Night" },
   { id: "wood", name: "Wooden Table" },
   { id: "ocean", name: "Ocean" },
   { id: "forest", name: "Forest" },

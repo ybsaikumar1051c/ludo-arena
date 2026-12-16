@@ -1,8 +1,10 @@
 import { useCallback, useRef, useState } from "react";
 import { pathPoints, posToPoint } from "./board.js";
+import { ROLL_MS } from "./dicePhysics.js";
+import { boardFx } from "./fx.js";
+import { STEP_MS, rewindMs } from "./motion.js";
 import { sound } from "./sound.js";
 
-export const STEP_MS = 140;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function tokensFrom(state) {
@@ -20,7 +22,7 @@ function tokensFrom(state) {
  * square by square, then captured tokens fly back to base, then the state applies.
  */
 export function useGameView({ onToast }) {
-  const [view, setView] = useState({ st: null, tokens: {}, rolling: null, dice: {}, effects: [], busy: false });
+  const [view, setView] = useState({ st: null, tokens: {}, rolling: null, dice: {}, busy: false });
   const cur = useRef(view);
   const queue = useRef([]);
   const running = useRef(false);
@@ -30,12 +32,6 @@ export function useGameView({ onToast }) {
     cur.current = fn(cur.current);
     setView(cur.current);
   }, []);
-
-  const effect = useCallback((kind, point, color, extra = {}, ms = 1200) => {
-    const id = ++animId.current;
-    update((v) => ({ ...v, effects: [...v.effects, { id, kind, point, color, ...extra }] }));
-    setTimeout(() => update((v) => ({ ...v, effects: v.effects.filter((e) => e.id !== id) })), ms);
-  }, [update]);
 
   // Last notable thing that happened, for reaction suggestions
   const event = useCallback((kind, color, extra = {}) => {
@@ -74,7 +70,7 @@ export function useGameView({ onToast }) {
     if (last.type === "roll") {
       sound.roll();
       update((v) => ({ ...v, rolling: { color: last.color, value: last.dice, n: g.version } }));
-      await sleep(700);
+      await sleep(ROLL_MS + 40);
       update((v) => ({ ...v, rolling: null, dice: { ...v.dice, [last.color]: last.dice } }));
       if (last.cancelled) onToast?.("Three 6s in a row — turn lost!", "warn");
       apply(st);
@@ -90,27 +86,33 @@ export function useGameView({ onToast }) {
         tokens[owner][token] = { pos: to, path: pts, anim: g.version, kind: "hop" };
         return { ...v, tokens };
       });
-      for (let i = 1; i <= steps; i++) sound.step((i * STEP_MS) / 1000 - 0.03);
+      for (let i = 1; i <= steps; i++) {
+        sound.step((i * STEP_MS) / 1000 - 0.03);
+        setTimeout(() => boardFx.emit({ kind: "land", point: pts[i], color: owner }), i * STEP_MS - 10);
+      }
       await sleep(steps * STEP_MS + 80);
 
       if (last.captured.length) {
         sound.capture();
-        // mark the square where the pawn was killed (no popup)
-        effect("kill", posToPoint(owner, to, token), owner, { victims: last.captured.map((c) => c.color) }, 1300);
+        boardFx.emit({ kind: "capture", point: posToPoint(owner, to, token), color: owner, victims: last.captured.map((c) => c.color) });
+        let back = 0;
         update((v) => {
           const tokens = { ...v.tokens };
           for (const c of last.captured) {
+            const route = pathPoints(c.color, c.from, -1, c.token);
+            back = Math.max(back, rewindMs(route));
             tokens[c.color] = [...tokens[c.color]];
             tokens[c.color][c.token] = {
-              pos: -1, path: pathPoints(c.color, c.from, -1, c.token), anim: g.version, kind: "fly",
+              pos: -1, path: route, anim: g.version, kind: "fly",
             };
           }
           return { ...v, tokens };
         });
-        await sleep(520);
+        await sleep(back + 20);
       }
       if (last.home) {
         sound.home();
+        boardFx.emit({ kind: "home", point: posToPoint(owner, to, token), color: owner });
       }
       if (last.finished) onToast?.(`${nameOf(st, last.finished)} brought all tokens home!`, "good");
       apply(st);
@@ -118,7 +120,7 @@ export function useGameView({ onToast }) {
       return;
     }
     apply(st);
-  }, [apply, effect, event, onToast, update]);
+  }, [apply, event, onToast, update]);
 
   const pump = useCallback(async () => {
     if (running.current) return;
@@ -137,7 +139,7 @@ export function useGameView({ onToast }) {
 
   const reset = useCallback(() => {
     queue.current = [];
-    update(() => ({ st: null, tokens: {}, rolling: null, dice: {}, effects: [], busy: false, event: null }));
+    update(() => ({ st: null, tokens: {}, rolling: null, dice: {}, busy: false, event: null }));
   }, [update]);
 
   return { view, push, reset };

@@ -7,12 +7,17 @@ import VoiceBar from "./components/VoiceBar.jsx";
 import { api, auth } from "./lib/api.js";
 import { Net, saveSession, savedSession } from "./lib/net.js";
 import ConfirmModal from "./components/ConfirmModal.jsx";
+import { ArtDefs } from "./components/Art.jsx";
+import Backdrop from "./components/Backdrop.jsx";
+import { LoadingScreen, ServerStarting } from "./components/Loading.jsx";
+import Splash, { shouldPlayIntro } from "./components/Splash.jsx";
 import StylePicker from "./components/StylePicker.jsx";
 import ChatPanel from "./components/ChatPanel.jsx";
 import { REACTIONS } from "./lib/reactions.js";
 import { getPrefs, setPrefs } from "./lib/styles.js";
 import { sound } from "./lib/sound.js";
 import { useGameView } from "./lib/useGameView.js";
+import { useServer } from "./lib/useServer.js";
 import { VoiceChat } from "./lib/voice.js";
 
 const NO_VOICE = { active: false, muted: false, deafened: false, speaking: {}, connected: [] };
@@ -35,6 +40,8 @@ export default function App() {
   const [resuming, setResuming] = useState(() => !!savedSession());   // page reloaded mid-game
   const [invited, setInvited] = useState({});
   const [voice, setVoice] = useState(NO_VOICE);
+  const [intro, setIntro] = useState(() => !savedSession() && shouldPlayIntro());   // not when rejoining a game
+  const server = useServer();
   const net = useRef(null);
   const voiceRef = useRef(null);
   const iceRef = useRef([]);
@@ -51,21 +58,20 @@ export default function App() {
   const send = useCallback((m) => net.current?.send(m), []);
 
   // ---------------------------------------------------------------- account
-  const [waking, setWaking] = useState(false);
   useEffect(() => {
-    if (!auth.token) return;
+    if (!auth.token || !server.ready) return undefined;
     let stop = false, timer;
     const check = () => api("/me")
       .then((r) => { setUser(r.user); setStats(r.stats); setChecking(false); if (r.user.prefs) setPrefs(r.user.prefs); })
       .catch((e) => {
         if (stop) return;
         if (e.status === 401) { auth.token = null; setChecking(false); return; }
-        setWaking(true);                       // server asleep / unreachable: keep the login, retry
+        // server unreachable again: keep the login, retry
         timer = setTimeout(check, 3000);
       });
     check();
     return () => { stop = true; clearTimeout(timer); };
-  }, []);
+  }, [server.ready]);
 
   const refreshStats = useCallback(() => {
     api("/me").then((r) => setStats(r.stats)).catch(() => {});
@@ -179,7 +185,10 @@ export default function App() {
         break;
       case "expired":
         saveSession(null);
-        if (resumingRef.current) toast("That game has ended", "info");
+        if (view.st) {                          // server restarted: the room we were in is gone
+          toast("The game server restarted, so that game has ended", "warn");
+          goHome();
+        } else if (resumingRef.current) toast("That game has ended", "info");
         setResuming(false);
         break;
       case "kicked":
@@ -300,29 +309,24 @@ export default function App() {
   }, [resuming]);
 
   // ------------------------------------------------------------------ render
-  if (checking) return (
-    <div className="app"><div className="bg" />
-      {waking && (
-        <div className="screen resuming">
-          <motion.div className="resume-dice" animate={{ rotate: 360 }} transition={{ duration: 1, repeat: Infinity, ease: "linear" }}>🎲</motion.div>
-          <p>Waking up the game server… (can take up to a minute)</p>
-        </div>
-      )}
+  const introLayer = intro && <Splash key="intro" onDone={() => setIntro(false)} />;
+  if (!server.ready || checking) return (
+    <div className="app"><ArtDefs /><Backdrop key="bg" active />
+      {!server.ready && server.starting && <ServerStarting seconds={server.seconds} offline={server.offline} />}
+      {introLayer}
     </div>
   );
 
   return (
     <div className="app">
-      <div className="bg" />
+      <ArtDefs />
+      <Backdrop key="bg" active={screen !== "game"} />
       <>
         {!user && (
           <AuthScreen key="auth" onAuthed={({ user: u, token }) => { auth.token = token; setUser(u); if (u.prefs) setPrefs(u.prefs); refreshStats(); }} />
         )}
         {user && resuming && screen === "home" && (
-          <div className="screen resuming">
-            <motion.div className="resume-dice" animate={{ rotate: 360 }} transition={{ duration: 1, repeat: Infinity, ease: "linear" }}>🎲</motion.div>
-            <p>Reconnecting to your game…</p>
-          </div>
+          <LoadingScreen title="Returning to your game" text="Your seat is saved. One moment." />
         )}
         {user && !resuming && screen === "home" && (
           <Home key="home" user={user} stats={stats} status={status} initialCode={initialCode}
@@ -390,8 +394,9 @@ export default function App() {
         </AnimatePresence>
       </div>
       {user && status !== "online" && screen !== "home" && (
-        <div className="reconnect">Reconnecting…</div>
+        <div className="reconnect" role="status">Connection lost. Reconnecting to the game server…</div>
       )}
+      {introLayer}
     </div>
   );
 }

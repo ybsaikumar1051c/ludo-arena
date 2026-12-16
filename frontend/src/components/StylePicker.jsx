@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { DICE_SKINS, THEMES, usePrefs } from "../lib/styles.js";
+import { Icon } from "./Art.jsx";
 import { DiePreview } from "./Dice.jsx";
 
 function MiniBoard() {
@@ -26,12 +27,12 @@ export default function StylePicker({ open, onClose, onChange }) {
             initial={{ y: 60, scale: 0.9 }} animate={{ y: 0, scale: 1 }} exit={{ y: 60, scale: 0.9 }}
             transition={{ type: "spring", stiffness: 320, damping: 26 }}>
             <div className="sp-head">
-              <h2>🎨 Your style</h2>
-              <button className="back" onClick={onClose} aria-label="Close">✕</button>
+              <h2>Your style</h2>
+              <button className="back" onClick={onClose} aria-label="Close"><Icon name="close" /></button>
             </div>
             <div className="seg">
-              <button className={tab === "dice" ? "on" : ""} onClick={() => setTab("dice")}>🎲 Dice</button>
-              <button className={tab === "theme" ? "on" : ""} onClick={() => setTab("theme")}>🖼️ Theme</button>
+              <button className={tab === "dice" ? "on" : ""} onClick={() => setTab("dice")}>Dice</button>
+              <button className={tab === "theme" ? "on" : ""} onClick={() => setTab("theme")}>Theme</button>
             </div>
             {tab === "dice" ? (
               <div className="sp-grid">

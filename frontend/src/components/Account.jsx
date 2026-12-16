@@ -3,7 +3,8 @@ import { AnimatePresence, motion } from "framer-motion";
 import { api } from "../lib/api.js";
 import { HEX } from "../lib/board.js";
 import { sound } from "../lib/sound.js";
-import { Logo, screenAnim } from "./Screens.jsx";
+import { Icon, Logo, Pawn } from "./Art.jsx";
+import { screenAnim } from "./Screens.jsx";
 
 export function AuthScreen({ onAuthed }) {
   const [tab, setTab] = useState("login");
@@ -31,9 +32,10 @@ export function AuthScreen({ onAuthed }) {
   };
 
   return (
-    <motion.section className="screen home" {...screenAnim}>
+    <motion.section className="screen auth" {...screenAnim}>
       <Logo />
       <motion.form className="card" onSubmit={submit}>
+        <h2 className="auth-title">{tab === "login" ? "Welcome back" : "Join the arena"}</h2>
         <div className="seg">
           {["login", "register"].map((t) => (
             <button type="button" key={t} className={tab === t ? "on" : ""} onClick={() => { setTab(t); setError(""); }}>
@@ -69,7 +71,7 @@ export function AuthScreen({ onAuthed }) {
           )}
         </AnimatePresence>
         <motion.button className="btn primary big" whileTap={{ scale: 0.95 }} disabled={busy || !username || !password}>
-          {busy ? "…" : tab === "login" ? "Log in" : "Create account"}
+          {busy ? (tab === "login" ? "Logging in…" : "Creating account…") : tab === "login" ? "Log in" : "Create account"}
         </motion.button>
       </motion.form>
     </motion.section>
@@ -152,7 +154,7 @@ export function FriendsScreen({ friends, onBack, onJoin, onPlayWithFriends, toas
     <motion.section className="screen setup" {...screenAnim}>
       <div className="card wide">
         <div className="card-head">
-          <button className="back" onClick={onBack}>←</button>
+          <button className="back" onClick={onBack} aria-label="Back"><Icon name="back" /></button>
           <h2>Friends</h2>
         </div>
         <form className="join add-friend" onSubmit={(e) => { e.preventDefault(); if (name.trim()) add(name.trim()); }}>
@@ -206,7 +208,7 @@ export function FriendsScreen({ friends, onBack, onJoin, onPlayWithFriends, toas
           </>
         )}
         <motion.button className="btn blue big" whileTap={{ scale: 0.95 }} onClick={onPlayWithFriends}>
-          🎲 Create a game &amp; invite friends
+          Create a game &amp; invite friends
         </motion.button>
       </div>
     </motion.section>
@@ -228,7 +230,7 @@ export function HistoryScreen({ onBack }) {
     <motion.section className="screen setup" {...screenAnim}>
       <div className="card wide">
         <div className="card-head">
-          <button className="back" onClick={onBack}>←</button>
+          <button className="back" onClick={onBack} aria-label="Back"><Icon name="back" /></button>
           <h2>Stats &amp; history</h2>
         </div>
         <div className="stat-grid">
@@ -282,7 +284,7 @@ export function InviteModal({ invite, onAccept, onDecline }) {
         <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
           <motion.div className="card invite" initial={{ scale: 0.5, y: 60 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.7, opacity: 0 }}
             transition={{ type: "spring", stiffness: 260, damping: 16 }}>
-            <motion.div className="invite-icon" animate={{ rotate: [0, -12, 12, -8, 0] }} transition={{ duration: 0.8, repeat: Infinity, repeatDelay: 1 }}>🎲</motion.div>
+            <div className="invite-icon"><Pawn color="red" /><Pawn color="green" /></div>
             <h2>{invite.from} invited you!</h2>
             <p className="muted">{invite.players}-player game{invite.teams ? " · Teams" : ""}</p>
             <div className="row">

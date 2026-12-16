@@ -2,9 +2,9 @@
 // Clockwise turn order; bases: red bottom-left, green top-left, yellow top-right, blue bottom-right.
 
 export const COLORS = ["red", "green", "yellow", "blue"];
-export const HEX = { red: "#e8394a", green: "#21a55b", yellow: "#f6c026", blue: "#2f7ff0" };
-export const LIGHT = { red: "#ffd6da", green: "#cdf3dc", yellow: "#fff1c2", blue: "#d5e6ff" };
-export const DARK = { red: "#a61c2b", green: "#127540", yellow: "#c08e00", blue: "#1a56b8" };
+export const HEX = { red: "#ff3d52", green: "#12b76a", yellow: "#ffbf1f", blue: "#2a86ff" };
+export const LIGHT = { red: "#ffb3ba", green: "#9df0c6", yellow: "#ffe9a6", blue: "#b3d4ff" };
+export const DARK = { red: "#b3142b", green: "#067647", yellow: "#c27f00", blue: "#0f4fb8" };
 export const START = { red: 0, green: 13, yellow: 26, blue: 39 };
 export const HOME = 56;
 export const QUAD_INDEX = { red: 0, green: 1, yellow: 2, blue: 3 }; // 0 BL, 1 TL, 2 TR, 3 BR
@@ -61,7 +61,11 @@ export function posToPoint(color, pos, idx) {
 /** Every intermediate point a token visits going from `from` to `to`. */
 export function pathPoints(color, from, to, idx) {
   if (from < 0) return [posToPoint(color, from, idx), posToPoint(color, 0, idx)];
-  if (to < 0) return [posToPoint(color, from, idx), posToPoint(color, to, idx)];
+  if (to < 0) {                          // captured: back over every square it came from
+    const back = [];
+    for (let p = from; p >= 0; p--) back.push(posToPoint(color, p, idx));
+    return [...back, posToPoint(color, -1, idx)];
+  }
   const pts = [];
   for (let p = from; p <= to; p++) pts.push(posToPoint(color, p, idx));
   return pts;

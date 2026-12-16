@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { HEX } from "../lib/board.js";
+import { Icon } from "./Art.jsx";
 import { Portal, useKeyboardInset } from "./Overlay.jsx";
 
 const time = (ts) => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -10,7 +11,7 @@ export function ChatButton({ unread, onClick, open }) {
   return (
     <motion.button className={`icon chat-btn ${open ? "open" : ""}`} whileTap={{ scale: 0.88 }} onClick={onClick}
       title="Room chat" aria-label={unread ? `Room chat, ${unread} unread` : "Room chat"}>
-      💬
+      <Icon name="chat" />
       <AnimatePresence>
         {unread > 0 && (
           <motion.span key="n" className="icon-count unread" initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }}>
@@ -62,10 +63,10 @@ export default function ChatPanel({ open, onClose, messages, mine, onSend, playe
               role="dialog" aria-label="Room chat">
               <div className="chat-head">
                 <div>
-                  <b>💬 Room chat</b>
+                  <b>Room chat</b>
                   <small>{players.map((p) => p.name).join(", ")}</small>
                 </div>
-                <button className="back" onClick={onClose} aria-label="Close chat">✕</button>
+                <button className="back" onClick={onClose} aria-label="Close chat"><Icon name="close" /></button>
               </div>
               <div className="chat-list" ref={list}>
                 {messages.length === 0 && <p className="chat-empty">No messages yet. Say hi 👋</p>}

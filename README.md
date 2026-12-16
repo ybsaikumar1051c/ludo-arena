@@ -9,7 +9,8 @@ Online multiplayer Ludo with a **Python (FastAPI + WebSockets)** backend and a *
 - **Full rules:** a 6 is needed to leave base, a 6 gives another roll, and a token needs the exact roll to finish. Captures send tokens back to base. Safe squares are the four start squares and four stars. Tokens enter a private home column, and the game ranks 1st to 4th.
 - **House rules,** set per room: three 6s in a row cancel the turn, extra roll for a capture, extra roll for reaching home, safe squares, blocks, and the turn timer.
 - **Online play:** the server decides every roll and move, so clients can't cheat. Turn timers auto-play when time runs out, and after 3 timeouts in a row the player is marked "auto". A player who reloads or loses connection rejoins their own seat; bots play their turns until they return. Players can send quick chat and emoji. The host can add or remove bots and start a rematch.
-- **Animations:** a 3D tumbling dice, tokens that hop square by square, captured tokens that spin back to base with a burst effect, star bursts when a token reaches home, and a pulsing ring on tokens you can move. The turn timer counts down around the avatar, and screens, toasts and chat bubbles animate in. The win screen has confetti. Sound effects are generated in the browser, so there are no audio files.
+- **Animations:** built for smoothness, so movement runs on the GPU and effects never re-render the board. The dice tumble is integrated backwards from the server's number (`lib/dicePhysics.js`), tokens hop on ballistic arcs and captured tokens race back along their route (`lib/motion.js`), and landings, captures and fireworks come from one recycled particle pool (`lib/fx.js`). There is an intro on first open, and everything respects the device's "reduce motion" setting.
+- **Server starting screen:** if the game server is asleep or restarting, players see what is happening and the game opens by itself when it is ready.
 - The board turns so **your colour is always bottom-left**. The layout works on phones and desktops, and Space rolls the dice.
 - **Accounts (PostgreSQL):** players sign up and log in with a username and password. Passwords are stored as salted scrypt hashes, and login tokens are stored hashed and expire after 30 days.
 - **Friends:** add someone by username (with search suggestions), then accept or decline incoming requests. You can see whether each friend is online, in a lobby or playing, and join a friend's open lobby with one click.
@@ -44,7 +45,7 @@ ludo/
 └── frontend/               React + Vite + Framer Motion
     ├── src/
     │   ├── components/     Board (SVG + animated tokens), Dice (3D), panels, screens, voice bar
-    │   └── lib/            board geometry, socket client, animation queue, voice (WebRTC), sounds
+    │   └── lib/            board geometry, socket client, animation queue, dice physics, particles, voice (WebRTC), sounds
     ├── index.html
     ├── vite.config.js
     └── package.json
