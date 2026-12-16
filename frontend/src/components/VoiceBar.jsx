@@ -47,7 +47,7 @@ export default function VoiceBar({ voice, roster, mePeer, onJoin, onLeave, onMut
                 <motion.span key={r.peer} className={`vchip ${voice.speaking[r.peer] ? "talk" : ""}`}
                   style={{ "--c": HEX[r.colors[0]] || "#888" }}
                   initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }}>
-                  {r.name}{r.muted ? " 🔇" : ""}
+                  {r.name}{r.muted ? " 🔇" : voice.connected.includes(r.peer) ? "" : " (connecting…)"}
                 </motion.span>
               ))}
             </AnimatePresence>

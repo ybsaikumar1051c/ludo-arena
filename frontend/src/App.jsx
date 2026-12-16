@@ -221,22 +221,43 @@ export default function App() {
   }, [user, screen, friends.refresh]);
 
   // ------------------------------------------------------------------ voice
+  const joining = useRef(false);
   const joinVoice = async () => {
-    // fresh relay (TURN) credentials each time: they are short-lived
-    try { iceRef.current = (await api("/ice")).ice_servers || iceRef.current; } catch { /* keep the ones from login */ }
-    const vc = new VoiceChat({ send, iceServers: iceRef.current, onChange: setVoice });
+    if (joining.current || voiceRef.current) return;         // a double tap must not open two microphones
+    joining.current = true;
+    const room = view.st?.code;
+    const nameOf = (peer) => rosterRef.current.find((r) => r.peer === peer)?.name || "another player";
     try {
+      // fresh relay (TURN) credentials each time: they are short-lived
+      try { iceRef.current = (await api("/ice")).ice_servers || iceRef.current; } catch { /* keep the ones from login */ }
+      const vc = new VoiceChat({
+        send, iceServers: iceRef.current, onChange: setVoice,
+        onTrouble: (peer) => toast(`Can't connect voice with ${nameOf(peer)}. A network is blocking it. Still trying…`, "warn"),
+      });
       await vc.start(false);
+      if (!room || roomRef.current !== room) { vc.stop(false); return; }      // left while the permission popup was open
       voiceRef.current = vc;
-      if (view.st) vc.sync(view.st.voice || [], view.st.me_peer);
+      vc.sync(rosterRef.current, mePeerRef.current);
       toast("Voice on — you can talk now", "good");
     } catch (e) {
-      toast(e.name === "NotAllowedError" ? "Microphone permission was blocked" : e.message, "bad");
+      const why = {
+        NotAllowedError: "Microphone is blocked. Allow it in your browser's site settings, then try again.",
+        NotFoundError: "No microphone found on this device",
+        NotReadableError: "Another app is using the microphone",
+      };
+      toast(why[e.name] || e.message, "bad");
+    } finally {
+      joining.current = false;
     }
   };
 
   const st = view.st;
   const roster = st?.voice || [];
+  // latest values for code that finishes after an await
+  const rosterRef = useRef(roster), roomRef = useRef(null), mePeerRef = useRef(null);
+  rosterRef.current = roster;
+  roomRef.current = st?.code ?? null;
+  mePeerRef.current = st?.me_peer;
   const speaking = useMemo(() => {
     const set = new Set();
     for (const r of roster) {
