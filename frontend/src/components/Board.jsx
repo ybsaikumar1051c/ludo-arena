@@ -1,247 +1,170 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  COLORS, DARK, HEX, HOME_COL, LIGHT, QUAD_ORIGIN, START, STARS, TRACK,
+  COLORS, HEX, HOME_COL, LIGHT, QUAD_INDEX, QUAD_ORIGIN, START, STARS, TRACK,
   baseSlot, cellKey, posToPoint, rotate,
 } from "../lib/board.js";
-import { STEP_MS } from "../lib/useGameView.js";
+import { Fx, boardFx, reducedMotion } from "../lib/fx.js";
+import { hopFrames, restAt, rewindFrames } from "../lib/motion.js";
+import { Pawn } from "./Art.jsx";
 
 const START_CELL = Object.fromEntries(COLORS.map((c) => [START[c], c]));
+const FX_MARGIN = 0.12;          // effects may spill this far outside the board
 
-function Star({ x, y, r = 0.32, fill = "#b9b9c7" }) {
+function Star({ x, y, r = 0.32, ...rest }) {
   const pts = [];
   for (let i = 0; i < 10; i++) {
     const a = (Math.PI / 5) * i - Math.PI / 2;
-    const rr = i % 2 ? r * 0.45 : r;
-    pts.push(`${x + rr * Math.cos(a)},${y + rr * Math.sin(a)}`);
+    const rr = i % 2 ? r * 0.48 : r;
+    pts.push(`${(x + rr * Math.cos(a)).toFixed(3)},${(y + rr * Math.sin(a)).toFixed(3)}`);
   }
-  return <polygon points={pts.join(" ")} fill={fill} />;
+  return <polygon points={pts.join(" ")} strokeLinejoin="round" {...rest} />;
 }
 
-function Arrow({ x, y, angle, color }) {
-  return (
-    <path d="M -0.22 -0.12 L 0.12 -0.12 L 0.12 -0.25 L 0.32 0 L 0.12 0.25 L 0.12 0.12 L -0.22 0.12 Z"
-      fill={color} transform={`translate(${x} ${y}) rotate(${angle})`} opacity="0.85" />
-  );
-}
+const LINE = { stroke: "#26304f", strokeWidth: 0.035 };
+const Cell = ({ x, y, fill }) => <rect x={x} y={y} width="1" height="1" style={{ fill }} {...LINE} />;
 
-/** Static board artwork in an SVG (15x15 user units). */
-function BoardArt({ rotation, activeColor }) {
+// Pointing into each home lane, from the square just outside it.
+const ENTRY = { red: [7.5, 14.5, -90], green: [0.5, 7.5, 0], yellow: [7.5, 0.5, 90], blue: [14.5, 7.5, 180] };
+// Centre triangles, drawn once at the bottom and turned into place.
+const HOME_TURN = { red: 0, green: 90, yellow: 180, blue: 270 };
+
+/** Static board artwork (15x15 user units), classic flat style. Memoised: painted once, not on every turn. */
+const BoardArt = memo(function BoardArt({ rotation }) {
   return (
-    <svg viewBox="0 0 15 15" className="board-svg">
-      <defs>
-        <linearGradient id="cellg" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" style={{ stopColor: "var(--cell-a)" }} />
-          <stop offset="1" style={{ stopColor: "var(--cell-b)" }} />
-        </linearGradient>
-        {COLORS.map((c) => (
-          <radialGradient key={c} id={`base-${c}`} cx="0.35" cy="0.3" r="0.9">
-            <stop offset="0" stopColor={HEX[c]} />
-            <stop offset="1" stopColor={DARK[c]} />
-          </radialGradient>
-        ))}
-      </defs>
+    <svg viewBox="0 0 15 15" className="board-svg" aria-hidden>
       <g transform={`rotate(${-90 * rotation} 7.5 7.5)`}>
-        <rect x="0" y="0" width="15" height="15" rx="0.35" style={{ fill: "var(--board-base)" }} />
-        {/* bases */}
         {COLORS.map((c) => {
           const [ox, oy] = QUAD_ORIGIN[c];
           return (
             <g key={c}>
-              <rect x={ox} y={oy} width="6" height="6" fill={`url(#base-${c})`} />
-              {activeColor === c && (
-                <motion.rect x={ox + 0.15} y={oy + 0.15} width="5.7" height="5.7" rx="0.3"
-                  fill="none" stroke="#fff" strokeWidth="0.12"
-                  animate={{ opacity: [0.2, 1, 0.2] }} transition={{ duration: 1.4, repeat: Infinity }} />
-              )}
-              <rect x={ox + 0.75} y={oy + 0.75} width="4.5" height="4.5" rx="0.55" style={{ fill: "var(--base-inner)" }} />
+              <rect x={ox} y={oy} width="6" height="6" fill={HEX[c]} {...LINE} />
+              <rect x={ox + 1} y={oy + 1} width="4" height="4" rx="0.18" style={{ fill: "var(--base-inner)" }} {...LINE} />
               {[0, 1, 2, 3].map((i) => {
                 const [x, y] = baseSlot(c, i);
-                return (
-                  <g key={i}>
-                    <circle cx={x} cy={y} r="0.72" fill={LIGHT[c]} />
-                    <circle cx={x} cy={y} r="0.72" fill="none" stroke={HEX[c]} strokeWidth="0.09" />
-                  </g>
-                );
+                return <circle key={i} cx={x} cy={y} r="0.6" fill={HEX[c]} {...LINE} />;
               })}
             </g>
           );
         })}
-        {/* main track */}
         {TRACK.map(([x, y], i) => {
           const owner = START_CELL[i];
           return (
             <g key={i}>
-              <rect x={x} y={y} width="1" height="1" fill={owner ? HEX[owner] : "url(#cellg)"}
-                style={{ stroke: "var(--grid)" }} strokeWidth="0.035" />
-              {STARS.has(i) && <Star x={x + 0.5} y={y + 0.5} fill="var(--star)" />}
-              {owner && <Star x={x + 0.5} y={y + 0.5} fill="rgba(255,255,255,0.75)" />}
+              <Cell x={x} y={y} fill={owner ? HEX[owner] : "var(--cell-a)"} />
+              {STARS.has(i) && <Star x={x + 0.5} y={y + 0.52} r={0.33} fill="none" style={{ stroke: "var(--star)" }} strokeWidth="0.07" />}
+              {owner && <Star x={x + 0.5} y={y + 0.52} r={0.33} fill="#fff" />}
             </g>
           );
         })}
-        {/* home columns */}
-        {COLORS.map((c) =>
-          HOME_COL[c].map(([x, y], i) => (
-            <rect key={c + i} x={x} y={y} width="1" height="1" fill={HEX[c]} style={{ stroke: "var(--grid)" }} strokeWidth="0.035" />
-          ))
-        )}
-        {/* entry arrows */}
-        <Arrow x={7.5} y={14.5} angle={-90} color={HEX.red} />
-        <Arrow x={0.5} y={7.5} angle={0} color={HEX.green} />
-        <Arrow x={7.5} y={0.5} angle={90} color={HEX.yellow} />
-        <Arrow x={14.5} y={7.5} angle={180} color={HEX.blue} />
-        {/* centre */}
-        <polygon points="6,9 9,9 7.5,7.5" fill={HEX.red} />
-        <polygon points="6,6 6,9 7.5,7.5" fill={HEX.green} />
-        <polygon points="6,6 9,6 7.5,7.5" fill={HEX.yellow} />
-        <polygon points="9,6 9,9 7.5,7.5" fill={HEX.blue} />
-        <polygon points="6,6 9,6 9,9 6,9" fill="none" stroke="rgba(0,0,0,0.15)" strokeWidth="0.04" />
-        <circle cx="7.5" cy="7.5" r="0.55" fill="rgba(255,255,255,0.25)" />
-        <Star x={7.5} y={7.5} r={0.4} fill="rgba(255,255,255,0.9)" />
-        <rect x="0" y="0" width="15" height="15" rx="0.35" fill="none" stroke="rgba(0,0,0,0.25)" strokeWidth="0.08" />
+        {COLORS.map((c) => {
+          const [ax, ay, angle] = ENTRY[c];
+          return (
+            <g key={c}>
+              {HOME_COL[c].map(([x, y]) => <Cell key={`${x}-${y}`} x={x} y={y} fill={HEX[c]} />)}
+              <path d="M-0.26 -0.11 H0.02 V-0.25 L0.3 0 L0.02 0.25 V0.11 H-0.26 Z" fill={HEX[c]} {...LINE}
+                transform={`translate(${ax} ${ay}) rotate(${angle})`} />
+              <g transform={`rotate(${HOME_TURN[c]} 7.5 7.5)`}>
+                <polygon points="6,9 9,9 7.5,7.5" fill={HEX[c]} strokeLinejoin="round" {...LINE} />
+                <text x="7.5" y="8.88" className="home-text" fill={c === "yellow" ? "#3a2900" : "#fff"}>HOME</text>
+              </g>
+            </g>
+          );
+        })}
       </g>
     </svg>
   );
-}
+});
 
-/** Map-pin pawn: glossy teardrop with a white ring, tip at the bottom of the square. */
-function Pin({ color }) {
-  return (
-    <svg className="pin" viewBox="0 0 40 52" aria-hidden>
-      <path d="M20 51 C15 42 4 32 4 19 A16 16 0 1 1 36 19 C36 32 25 42 20 51 Z"
-        fill={`url(#pin-${color})`} stroke={DARK[color]} strokeWidth="1.6" />
-      <ellipse cx="14" cy="11" rx="6" ry="3.6" fill="#fff" opacity="0.45" transform="rotate(-30 14 11)" />
-      <circle cx="20" cy="19" r="8.2" fill="#fff" />
-      <circle cx="20" cy="19" r="4.6" fill={HEX[color]} />
-      <circle cx="18.6" cy="17.6" r="1.4" fill="#fff" opacity="0.6" />
-    </svg>
-  );
-}
+/**
+ * One token. React only sets where it rests; movement is played by the browser's animation
+ * engine on three layers (ground position, lift, shadow) from keyframes built in motion.js.
+ */
+const Token = memo(function Token({ color, idx, x, y, size, scale, path, anim, kind, movable, onMove, z, cell, rotation }) {
+  const root = useRef(null), lift = useRef(null), shadow = useRef(null);
+  const rest = useRef(null);        // where the token currently stands: { x, y, scale, cell }
+  const played = useRef(0);
 
-function PinDefs() {
-  return (
-    <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden>
-      <defs>
-        {COLORS.map((c) => (
-          <radialGradient key={c} id={`pin-${c}`} cx="0.35" cy="0.25" r="0.85">
-            <stop offset="0" stopColor={LIGHT[c]} />
-            <stop offset="0.45" stopColor={HEX[c]} />
-            <stop offset="1" stopColor={DARK[c]} />
-          </radialGradient>
-        ))}
-      </defs>
-    </svg>
-  );
-}
+  useLayoutEffect(() => {
+    const el = root.current;
+    const from = rest.current;
+    if (path?.length > 1) {
+      if (played.current === anim) return;       // re-render during the move: leave it running
+      played.current = anim;
+      const pts = path.map((pt) => {
+        const [u, v] = rotate(pt, rotation);
+        return [u * cell - size / 2, v * cell - size / 2];
+      });
+      const end = pts[pts.length - 1];
+      rest.current = { x: end[0], y: end[1], scale: 1, cell };
+      el.style.transform = restAt(end);
+      if (reducedMotion()) return;
+      const f = (kind === "fly" ? rewindFrames : hopFrames)(pts, cell, from?.scale ?? 1);
+      const opts = { duration: f.duration, easing: "linear" };
+      el.animate(f.ground, opts);
+      lift.current.animate(f.lift, opts);
+      shadow.current.animate(f.shadow, opts);
+      return;
+    }
+    played.current = 0;
+    const target = restAt([x, y], scale);
+    rest.current = { x, y, scale, cell };
+    el.style.transform = target;
+    if (!from || from.cell !== cell) {           // first paint or the board was resized: just place it
+      el.getAnimations().forEach((a) => a.cancel());
+      return;
+    }
+    if (from.x !== x || from.y !== y || from.scale !== scale) {
+      el.animate([{ transform: restAt([from.x, from.y], from.scale) }, { transform: target }],
+        { duration: 240, easing: "cubic-bezier(0.3, 1.5, 0.5, 1)" });
+    }
+  }, [path, anim, kind, x, y, scale, size, cell, rotation]);
 
-function Token({ color, x, y, size, scale, path, anim, kind, movable, onClick, z, cell, rotation }) {
-  const toPx = (pt) => {
-    const [u, v] = rotate(pt, rotation);
-    return [u * cell - size / 2, v * cell - size / 2];
-  };
-  let animate;
-  let transition;
-  if (path && path.length > 1) {
-    const xs = [], ys = [], ss = [];
-    const pts = path.map(toPx);
-    pts.forEach((p, i) => {
-      if (i > 0) {
-        const [px, py] = pts[i - 1];
-        xs.push((px + p[0]) / 2);
-        ys.push((py + p[1]) / 2 - (kind === "fly" ? cell * 2 : cell * 0.35));
-        ss.push(kind === "fly" ? 1.5 : 1.28);
-      }
-      xs.push(p[0]); ys.push(p[1]); ss.push(i === 0 || i === pts.length - 1 ? scale : 1);
-    });
-    const dur = kind === "fly" ? 0.5 : ((pts.length - 1) * STEP_MS) / 1000;
-    animate = { x: xs, y: ys, scale: ss, rotate: kind === "fly" ? [0, 360] : 0 };
-    transition = { duration: dur, ease: "linear" };
-  } else {
-    animate = { x, y, scale, rotate: 0 };
-    transition = { type: "spring", stiffness: 380, damping: 28 };
-  }
+  const act = movable ? () => onMove(idx) : undefined;
   return (
-    <motion.div
-      data-anim={anim}
-      className={`token token-${color} ${movable ? "movable" : ""}`}
-      style={{ width: size, height: size, zIndex: z }}
-      initial={false}
-      animate={animate}
-      transition={transition}
-      onClick={movable ? onClick : undefined}
-      whileHover={movable ? { scale: scale * 1.15 } : undefined}
-    >
-      {movable && (
-        <motion.span className="token-ring" style={{ borderColor: HEX[color] }}
-          animate={{ scale: [1, 1.8], opacity: [0.9, 0] }}
-          transition={{ duration: 1, repeat: Infinity, ease: "easeOut" }} />
-      )}
-      <span className="token-shadow" />
-      <motion.span className="token-body"
-        animate={movable ? { y: [0, -size * 0.2, 0] } : { y: 0 }}
-        transition={movable ? { duration: 0.6, repeat: Infinity, ease: "easeInOut" } : { duration: 0.2 }}>
-        <Pin color={color} />
-      </motion.span>
-    </motion.div>
-  );
-}
-
-function Effect({ e, cell, rotation }) {
-  const [u, v] = rotate(e.point, rotation);
-  const style = { left: u * cell, top: v * cell };
-  if (e.kind === "kill") {
-    const size = cell * 0.9;
-    return (
-      <div className="fx" style={style}>
-        {(e.victims || []).map((c, i) => (
-          <motion.div key={i} className="kill-ghost" style={{ width: size, height: size, left: -size / 2, top: -size / 2 }}
-            initial={{ rotate: 0, opacity: 0.95, y: 0, x: 0 }}
-            animate={{ rotate: i % 2 ? -95 : 95, opacity: 0, y: size * 0.25, x: (i % 2 ? -1 : 1) * size * 0.3 }}
-            transition={{ duration: 1, ease: "easeIn" }}>
-            <Pin color={c} />
-          </motion.div>
-        ))}
-        <motion.div className="kill-mark" style={{ width: cell * 0.6, height: cell * 0.6, left: cell * 0.1, top: -cell * 0.85 }}
-          initial={{ scale: 0, opacity: 0, rotate: -30 }}
-          animate={{ scale: [0, 1.2, 1, 1], opacity: [0, 1, 1, 0], rotate: 0 }}
-          transition={{ duration: 1.25, times: [0, 0.2, 0.7, 1] }} />
-      </div>
-    );
-  }
-  if (e.kind === "capture") {
-    return (
-      <div className="fx" style={style}>
-        <motion.div className="fx-ring" style={{ borderColor: HEX[e.color] }}
-          initial={{ scale: 0, opacity: 1 }} animate={{ scale: 3.2, opacity: 0 }} transition={{ duration: 0.7 }} />
-        {Array.from({ length: 10 }).map((_, i) => {
-          const a = (i / 10) * Math.PI * 2;
-          return (
-            <motion.div key={i} className="fx-spark" style={{ background: i % 2 ? HEX[e.color] : "#fff" }}
-              initial={{ x: 0, y: 0, scale: 1, opacity: 1 }}
-              animate={{ x: Math.cos(a) * cell * 1.6, y: Math.sin(a) * cell * 1.6, scale: 0, opacity: 0 }}
-              transition={{ duration: 0.75, ease: "easeOut" }} />
-          );
-        })}
-        <motion.div className="fx-text" initial={{ y: 0, opacity: 0, scale: 0.5 }}
-          animate={{ y: -cell * 1.4, opacity: [0, 1, 0], scale: 1.1 }} transition={{ duration: 1.1 }}>
-          💥
-        </motion.div>
-      </div>
-    );
-  }
-  return (
-    <div className="fx" style={style}>
-      {Array.from({ length: 12 }).map((_, i) => {
-        const a = (i / 12) * Math.PI * 2;
-        return (
-          <motion.div key={i} className="fx-star"
-            initial={{ x: 0, y: 0, scale: 0.4, opacity: 1, rotate: 0 }}
-            animate={{ x: Math.cos(a) * cell * 2, y: Math.sin(a) * cell * 2, scale: 1, opacity: 0, rotate: 180 }}
-            transition={{ duration: 1, ease: "easeOut" }}>★</motion.div>
-        );
-      })}
+    <div ref={root} className={`token ${movable ? "movable" : ""}`} onClick={act}
+      role={movable ? "button" : undefined} tabIndex={movable ? 0 : undefined} aria-label={movable ? `Move ${color} token ${idx + 1}` : undefined}
+      onKeyDown={movable ? (e) => { if (e.key === "Enter") act(); } : undefined}
+      style={{ width: size, height: size, zIndex: z, "--tc": HEX[color], "--d": `${250 + QUAD_INDEX[color] * 70 + idx * 55}ms` }}>
+      {movable && <span className="token-ring" />}
+      <span ref={shadow} className="token-shadow" />
+      <span ref={lift} className="token-lift"><span className="token-body"><Pawn color={color} /></span></span>
     </div>
   );
+});
+
+/** Draws board events (landings, captures, tokens reaching home) on a canvas above the tokens. */
+function FxLayer({ cell, rotation, shake }) {
+  const canvas = useRef(null);
+  const fx = useRef(null);
+  useEffect(() => {
+    fx.current = new Fx(canvas.current);
+    return () => fx.current.destroy();
+  }, []);
+  useEffect(() => { fx.current.resize(); }, [cell]);
+  useEffect(() => boardFx.on((e) => {
+    if (reducedMotion() || document.hidden) return;
+    const f = fx.current;
+    const [u, v] = rotate(e.point, rotation);
+    const off = cell * 15 * FX_MARGIN;
+    const x = u * cell + off, y = v * cell + off;
+    const color = HEX[e.color];
+    if (e.kind === "land") {
+      f.tile(x, y, color, cell);
+      f.dust(x, y + cell * 0.3, LIGHT[e.color], cell);
+    } else if (e.kind === "capture") {
+      const hit = [...e.victims.map((c) => HEX[c]), "#fff", color];
+      f.ring(x, y, "#fff", cell * 2.6, 0.4, 5);
+      f.ring(x, y, hit[0], cell * 4, 0.6, 3);
+      f.burst(x, y, hit, cell, 40, 11);
+      shake();
+    } else if (e.kind === "home") {
+      const gold = ["#ffd34d", "#fff", color];
+      f.ring(x, y, "#ffd34d", cell * 3.4, 0.6, 4);
+      f.stars(x, y, gold, cell, 20);
+      f.later(160, () => f.stars(x, y, gold, cell, 12));
+    }
+  }), [cell, rotation, shake]);
+  return <canvas ref={canvas} className="fx-layer" style={{ inset: `${-FX_MARGIN * 100}%`, width: `${100 + FX_MARGIN * 200}%`, height: `${100 + FX_MARGIN * 200}%` }} />;
 }
 
 export default function Board({ view, rotation, canMove, onMove }) {
@@ -252,6 +175,16 @@ export default function Board({ view, rotation, canMove, onMove }) {
     ro.observe(wrap.current);
     return () => ro.disconnect();
   }, []);
+  // stable callbacks, so memoised tokens that did not change are skipped
+  const moveRef = useRef(onMove);
+  moveRef.current = onMove;
+  const move = useRef((idx) => moveRef.current(idx)).current;
+  const shake = useRef(() => {
+    wrap.current?.animate(
+      [0, -7, 6, -4, 3, 0].map((d, i) => ({ transform: `translate3d(${d}px,${i % 2 ? d / 2 : -d / 2}px,0)` })),
+      { duration: 280, easing: "ease-out" });
+  }).current;
+
   const cell = px / 15;
   const g = view.st?.game;
   const movableSet = useMemo(() => {
@@ -259,12 +192,12 @@ export default function Board({ view, rotation, canMove, onMove }) {
     return new Set(g.movable.map((i) => `${g.mover}-${i}`));
   }, [canMove, g]);
 
-  // group tokens per square so stacks fan out
+  // Tokens sharing a square fan out. Ones in flight don't count until they land.
   const tokens = [];
   const groups = {};
   for (const [color, list] of Object.entries(view.tokens)) {
     list.forEach((t, idx) => {
-      const key = cellKey(color, t.pos, idx);
+      const key = t.path ? `fly-${color}-${idx}` : cellKey(color, t.pos, idx);
       (groups[key] ||= []).push({ color, idx, ...t });
     });
   }
@@ -272,9 +205,8 @@ export default function Board({ view, rotation, canMove, onMove }) {
     const n = group.length;
     group.forEach((t, k) => {
       const [u, v] = rotate(posToPoint(t.color, t.pos, t.idx), rotation);
-      const finished = t.pos >= 56;
-      let size = cell * (finished ? 0.5 : 0.9);
-      let ox = 0, oy = 0, scale = 1;
+      const size = cell * 0.9;
+      let ox = 0, oy = 0, scale = t.pos >= 56 && !t.path ? 0.6 : 1;
       if (n > 1) {
         scale = n > 2 ? 0.62 : 0.74;
         const off = cell * (n > 2 ? 0.2 : 0.17);
@@ -284,29 +216,27 @@ export default function Board({ view, rotation, canMove, onMove }) {
       }
       const movable = movableSet.has(`${t.color}-${t.idx}`);
       tokens.push({
-        ...t, size, scale,
+        ...t, size, scale, movable,
         x: u * cell - size / 2 + ox, y: v * cell - size / 2 + oy,
-        movable,
         z: t.path ? 50 : movable ? 30 : 10 + Math.round(v),
       });
     });
   }
+  tokens.sort((a, b) => (a.color === b.color ? a.idx - b.idx : QUAD_INDEX[a.color] - QUAD_INDEX[b.color]));
 
+  const turnQuad = g && !g.over ? (QUAD_INDEX[g.turn] - rotation + 4) % 4 : null;
   return (
     <div className="board" ref={wrap}>
-      <PinDefs />
-      <BoardArt rotation={rotation} activeColor={g && !g.over ? g.turn : null} />
+      <BoardArt rotation={rotation} />
+      {turnQuad !== null && <div className={`turn-glow q${turnQuad}`} />}
       <div className="token-layer">
         {tokens.map((t) => (
-          <Token key={`${t.color}-${t.idx}`} {...t} cell={cell} rotation={rotation}
-            onClick={() => onMove(t.idx)} />
+          <Token key={`${t.color}-${t.idx}`} color={t.color} idx={t.idx} x={t.x} y={t.y} size={t.size} scale={t.scale}
+            path={t.path} anim={t.anim} kind={t.kind} movable={t.movable} z={t.z}
+            cell={cell} rotation={rotation} onMove={move} />
         ))}
       </div>
-      <div className="fx-layer">
-        <AnimatePresence>
-          {view.effects.map((e) => <Effect key={e.id} e={e} cell={cell} rotation={rotation} />)}
-        </AnimatePresence>
-      </div>
+      <FxLayer cell={cell} rotation={rotation} shake={shake} />
     </div>
   );
 }

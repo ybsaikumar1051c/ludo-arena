@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useMemo } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { HEX } from "../lib/board.js";
 import Dice from "./Dice.jsx";
@@ -31,24 +31,18 @@ function FloatingReaction({ reaction, down }) {
   );
 }
 
+/** Countdown around the avatar. One CSS animation started part-way through, so it needs no re-renders. */
 function TimerRing({ deadline, total, color, offset }) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    if (!deadline) return;
-    const id = setInterval(() => setNow(Date.now()), 200);
-    return () => clearInterval(id);
-  }, [deadline]);
+  const style = useMemo(() => {
+    const left = deadline ? deadline - (Date.now() + offset) : 0;
+    const gone = total * 1000 - left;
+    return { stroke: color, animationDuration: `${total}s, 0.4s`, animationDelay: `${-gone}ms, ${left - 6000}ms` };
+  }, [deadline, total, color, offset]);
   if (!deadline) return null;
-  const left = Math.max(0, deadline - (now + offset));
-  const frac = Math.min(1, left / (total * 1000));
-  const C = 2 * Math.PI * 27;
-  const urgent = left < 6000;
   return (
-    <svg className={`timer-ring ${urgent ? "urgent" : ""}`} viewBox="0 0 60 60">
+    <svg className="timer-ring" viewBox="0 0 60 60" aria-hidden>
       <circle cx="30" cy="30" r="27" className="track" />
-      <circle cx="30" cy="30" r="27" className="bar"
-        style={{ stroke: urgent ? "#ff4d4d" : color, strokeDasharray: C, strokeDashoffset: C * (1 - frac),
-          transition: "stroke-dashoffset 0.2s linear" }} />
+      <circle key={deadline} cx="30" cy="30" r="27" className="bar" pathLength="1" style={style} />
     </svg>
   );
 }
@@ -56,7 +50,8 @@ function TimerRing({ deadline, total, color, offset }) {
 export default function PlayerPanel({ p, slot, isTurn, isMine, canRoll, onRoll, view, deadline,
   turnSeconds, clockOffset, bubble, teams, talking, voice, reaction }) {
   const small = useMedia("(max-width: 480px), (max-height: 520px)");
-  const diceSize = small ? 32 : 42;
+  const tall = useMedia("(min-height: 760px)");
+  const diceSize = small && !tall ? 34 : 44;
   if (!p) return <div className={`panel slot-${slot} empty`} />;
   const rolling = view.rolling?.color === p.color ? view.rolling : null;
   const value = rolling ? rolling.value : view.dice[p.color];
@@ -70,11 +65,8 @@ export default function PlayerPanel({ p, slot, isTurn, isMine, canRoll, onRoll, 
       transition={{ type: "spring", stiffness: 260, damping: 22, delay: slot * 0.06 }}
     >
       <div className="avatar-wrap">
-        <motion.div className="avatar"
-          animate={isTurn ? { scale: [1, 1.08, 1], boxShadow: [`0 0 0 0 ${HEX[p.color]}00`, `0 0 22px 6px ${HEX[p.color]}aa`, `0 0 0 0 ${HEX[p.color]}00`] } : { scale: 1 }}
-          transition={isTurn ? { duration: 1.6, repeat: Infinity } : undefined}>
-          <span>{p.bot ? "🤖" : (p.name || "?").slice(0, 1).toUpperCase()}</span>
-        </motion.div>
+        {isTurn && <span className="turn-halo" />}
+        <div className="avatar"><span>{p.bot ? "🤖" : (p.name || "?").slice(0, 1).toUpperCase()}</span></div>
         {isTurn && <TimerRing deadline={deadline} total={turnSeconds} color={HEX[p.color]} offset={clockOffset} />}
         {p.left ? <span className="badge off" title="Left the game">🚪</span>
           : !p.connected && <span className="badge off" title="Reconnecting…">⚡</span>}
@@ -101,13 +93,6 @@ export default function PlayerPanel({ p, slot, isTurn, isMine, canRoll, onRoll, 
       <div className="dice-slot">
         <Dice value={value} rollKey={rolling?.n} active={isTurn} clickable={canRoll} onRoll={onRoll}
           color={HEX[p.color]} size={diceSize} skin={p.dice || "classic"} />
-        <AnimatePresence>
-          {canRoll && (
-            <motion.div className="tap-hint" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-              Tap to roll
-            </motion.div>
-          )}
-        </AnimatePresence>
       </div>
       <AnimatePresence>
         {bubble && (

@@ -2,7 +2,7 @@
 // Pages are always fetched fresh (so every deploy shows up right away) and only fall back to
 // the cached copy when offline. Hashed build files and sounds never change, so they come
 // from the cache. The game server (API + live connection) is never touched.
-const CACHE = "ludo-arena-v1";
+const CACHE = "ludo-arena-v2";
 
 self.addEventListener("install", () => self.skipWaiting());
 

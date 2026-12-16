@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { COLORS, HEX, QUAD_INDEX } from "../lib/board.js";
 import { sound } from "../lib/sound.js";
+import { Icon, Pawn } from "./Art.jsx";
 import Board from "./Board.jsx";
+import { Fx, reducedMotion } from "../lib/fx.js";
 import PlayerPanel from "./PlayerPanel.jsx";
 import { screenAnim } from "./Screens.jsx";
 import { COOLDOWN_MS, QUICK_MESSAGES, REACTION_GROUPS, SUGGEST } from "../lib/reactions.js";
@@ -18,7 +20,7 @@ function SettingsMenu({ onStyle }) {
     <>
       <motion.button ref={ref} className={`icon ${open ? "open" : ""}`} whileTap={{ scale: 0.88 }}
         onClick={() => setOpen((o) => !o)} title="Settings" aria-label="Settings" aria-expanded={open}>
-        ⚙️{muted && <span className="icon-dot" />}
+        <Icon name="gear" />{muted && <span className="icon-dot" />}
       </motion.button>
       <Portal>
         <AnimatePresence>
@@ -31,7 +33,7 @@ function SettingsMenu({ onStyle }) {
                   <span>{muted ? "🔇" : "🔊"}</span> Sound <b className={`pill ${muted ? "off" : "on"}`}>{muted ? "Off" : "On"}</b>
                 </button>
                 <button onClick={() => { setOpen(false); onStyle(); }}>
-                  <span>🎨</span> Dice &amp; theme
+                  <span><Icon name="palette" /></span> Dice &amp; theme
                 </button>
               </motion.div>
             </>
@@ -144,18 +146,23 @@ function Reactions({ send, view }) {
   );
 }
 
-function Confetti() {
-  return (
-    <div className="confetti" aria-hidden>
-      {Array.from({ length: 70 }).map((_, i) => (
-        <motion.span key={i}
-          style={{ left: `${Math.random() * 100}%`, background: HEX[COLORS[i % 4]], width: 6 + (i % 3) * 3, height: 10 + (i % 2) * 6 }}
-          initial={{ y: -40, rotate: 0, opacity: 1 }}
-          animate={{ y: "105vh", rotate: 720 * (i % 2 ? 1 : -1), x: (Math.random() - 0.5) * 200 }}
-          transition={{ duration: 2.5 + Math.random() * 2, delay: Math.random() * 1.2, ease: "easeIn", repeat: Infinity, repeatDelay: Math.random() }} />
-      ))}
-    </div>
-  );
+/** Fireworks and confetti behind the result card. Winners get the long show. */
+function Celebration({ colors, big }) {
+  const canvas = useRef(null);
+  useEffect(() => {
+    if (reducedMotion()) return undefined;
+    const fx = new Fx(canvas.current, { pool: 640 });
+    const onResize = () => fx.resize();
+    window.addEventListener("resize", onResize);
+    const shells = big ? 14 : 4;
+    const unit = Math.max(14, Math.min(fx.w, fx.h) / 26);
+    for (let i = 0; i < shells; i++) {
+      fx.later(150 + i * 480, () => fx.firework(fx.w * (0.12 + Math.random() * 0.76), fx.h * (0.1 + Math.random() * 0.4), colors, unit));
+    }
+    if (big) for (let i = 0; i < 4; i++) fx.later(i * 1600, () => fx.confetti(colors, 60));
+    return () => { window.removeEventListener("resize", onResize); fx.destroy(); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return <canvas ref={canvas} className="celebration" aria-hidden />;
 }
 
 function Results({ st, onRematch, onHome }) {
@@ -163,13 +170,16 @@ function Results({ st, onRematch, onHome }) {
   const byColor = Object.fromEntries(st.players.map((p) => [p.color, p]));
   const mine = st.you;
   let title;
+  let happy = st.mode === "local";
   let list = [];
   if (st.teams) {
     const won = mine.some((c) => byColor[c].team === g.winner_team);
+    happy ||= won;
     title = st.mode === "local" ? `Team ${g.winner_team ? "B" : "A"} wins!` : won ? "Your team wins!" : "Your team lost";
     list = st.players.filter((p) => p.team === g.winner_team).map((p) => p.color);
   } else {
     const first = g.ranks[0];
+    happy ||= mine.includes(first);
     title = st.mode !== "local" && mine.includes(first) ? "You win!" : `${byColor[first]?.name} wins!`;
   }
   const quitter = g.last?.type === "forfeit" ? byColor[g.last.color] : null;
@@ -178,10 +188,13 @@ function Results({ st, onRematch, onHome }) {
   const order = st.teams ? [...list, ...st.players.filter((p) => !list.includes(p.color)).map((p) => p.color)] : g.ranks;
   return (
     <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-      <Confetti />
-      <motion.div className="card results" initial={{ scale: 0.4, rotate: -8 }} animate={{ scale: 1, rotate: 0 }}
+      <Celebration colors={[...COLORS.map((c) => HEX[c]), "#ffd34d"]} big={happy} />
+      <motion.div className="card results" initial={{ scale: 0.4, y: 80 }} animate={{ scale: 1, y: 0 }}
         transition={{ type: "spring", stiffness: 220, damping: 14 }}>
-        <motion.div className="trophy" animate={{ rotate: [0, -10, 10, 0], y: [0, -8, 0] }} transition={{ duration: 1.6, repeat: Infinity }}>🏆</motion.div>
+        <div className="trophy">
+          <span className="rays" />
+          {(st.teams ? list : order.slice(0, 1)).map((c) => <Pawn key={c} color={c} crown />)}
+        </div>
         <h2>{title}</h2>
         {quitter && <p className="muted quit-note">{quitter.name} left the game{st.teams ? " — their team forfeits" : ""}</p>}
         <ol className="podium">
@@ -252,7 +265,7 @@ export default function GameScreen({ view, send, onLeave, clockOffset, bubbles, 
   return (
     <motion.section className="screen game" {...screenAnim}>
       <header className="topbar">
-        <button className="icon" onClick={onLeave} title="Leave">✕</button>
+        <button className="icon" onClick={onLeave} title="Leave" aria-label="Leave"><Icon name="close" /></button>
         <div className="room-tag">
           {st.mode === "online" || st.mode === "quick" ? <>Room <b>{st.code}</b></> : st.mode === "bots" ? "vs Computer" : "Pass & Play"}
           {st.teams && <span className="tag">Teams</span>}
@@ -265,13 +278,13 @@ export default function GameScreen({ view, send, onLeave, clockOffset, bubbles, 
 
       <div className="table">
         <div className="panel-row top">{panel(1)}{panel(2)}</div>
-        <motion.div className="board-frame" initial={{ rotate: -6, scale: 0.85, opacity: 0 }}
-          animate={{ rotate: 0, scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 140, damping: 16 }}>
+        <motion.div className="board-frame" initial={{ scale: 0.8, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 190, damping: 18 }}>
           <Board view={view} rotation={rotation} canMove={canMove}
             onMove={(idx) => send({ type: "move", token: idx })} />
         </motion.div>
         <div className="panel-row bottom">{panel(0)}{panel(3)}</div>
-        <motion.div key={hint} className="hint" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
+        <motion.div key={hint} className={`hint ${myTurn ? "mine" : ""}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
           {hint}
         </motion.div>
       </div>
