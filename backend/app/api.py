@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -55,7 +56,9 @@ def fail(exc: DBError):
 
 @router.get("/health")
 async def health(request: Request) -> dict:
-    return {"ok": True, "rooms": len(request.app.state.manager.rooms)}
+    # Render sets RENDER_GIT_COMMIT, so a deploy can be checked from outside
+    version = os.environ.get("RENDER_GIT_COMMIT", "")[:7] or "local"
+    return {"ok": True, "rooms": len(request.app.state.manager.rooms), "version": version}
 
 
 @router.post("/register")
