@@ -1,3 +1,5 @@
+import { GameIcon, GameSwitch } from "./GameSwitch.jsx";
+import { GAMES } from "../lib/games.js";
 import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { api } from "../lib/api.js";
@@ -217,13 +219,16 @@ export function FriendsScreen({ friends, onBack, onJoin, onPlayWithFriends, toas
 
 const MODE_LABEL = { online: "Private room", quick: "Online", bots: "vs Computer", local: "Pass & Play" };
 
-export function HistoryScreen({ onBack }) {
+export function HistoryScreen({ onBack, kind: first = "ludo" }) {
+  const [kind, setKind] = useState(first);
   const [data, setData] = useState(null);
   const [board, setBoard] = useState([]);
   useEffect(() => {
-    api("/history").then(setData).catch(() => setData({ stats: {}, games: [] }));
-    api("/leaderboard").then(setBoard).catch(() => {});
-  }, []);
+    let live = true;
+    api(`/history?kind=${kind}`).catch(() => ({ stats: {}, games: [] })).then((d) => live && setData(d));
+    api(`/leaderboard?kind=${kind}`).catch(() => []).then((d) => live && setBoard(d));
+    return () => { live = false; };
+  }, [kind]);
   const s = data?.stats || {};
   const rate = s.played ? Math.round((100 * s.wins) / s.played) : 0;
   return (
@@ -233,8 +238,9 @@ export function HistoryScreen({ onBack }) {
           <button className="back" onClick={onBack} aria-label="Back"><Icon name="back" /></button>
           <h2>Stats &amp; history</h2>
         </div>
-        <div className="stat-grid">
-          {[["Games", s.played ?? "–"], ["Wins", s.wins ?? "–"], ["Win rate", `${rate}%`], ["Captures", s.captures ?? "–"]].map(([k, v], i) => (
+        <GameSwitch kind={kind} onChange={setKind} />
+        <div className={`stat-grid ${kind === "ludo" ? "" : "three"}`}>
+          {[["Games", s.played ?? "–"], ["Wins", s.wins ?? "–"], ["Win rate", `${rate}%`], ...(kind === "ludo" ? [["Captures", s.captures ?? "–"]] : [])].map(([k, v], i) => (
             <motion.div key={k} className="stat" initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }}
               transition={{ delay: i * 0.07, type: "spring", stiffness: 300, damping: 18 }}>
               <b>{v}</b><small>{k}</small>
@@ -284,9 +290,9 @@ export function InviteModal({ invite, onAccept, onDecline }) {
         <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
           <motion.div className="card invite" initial={{ scale: 0.5, y: 60 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.7, opacity: 0 }}
             transition={{ type: "spring", stiffness: 260, damping: 16 }}>
-            <div className="invite-icon"><Pawn color="red" /><Pawn color="green" /></div>
+            <div className="invite-icon">{invite.kind && invite.kind !== "ludo" ? <GameIcon kind={invite.kind} /> : <><Pawn color="red" /><Pawn color="green" /></>}</div>
             <h2>{invite.from} invited you!</h2>
-            <p className="muted">{invite.players}-player game{invite.teams ? " · Teams" : ""}</p>
+            <p className="muted">{GAMES[invite.kind]?.title || "Ludo"}, {invite.players} players{invite.teams ? " · Teams" : ""}</p>
             <div className="row">
               <motion.button className="btn green" whileTap={{ scale: 0.94 }} onClick={onAccept}>Join game</motion.button>
               <motion.button className="btn dark" whileTap={{ scale: 0.94 }} onClick={onDecline}>Not now</motion.button>

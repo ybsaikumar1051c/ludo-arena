@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { HEX } from "../lib/board.js";
 import Dice from "./Dice.jsx";
+import { CarromPlayer } from "./CarromScore.jsx";
 import { useMedia } from "../lib/useMedia.js";
 import { REACTIONS } from "../lib/reactions.js";
 
@@ -47,6 +48,30 @@ function TimerRing({ deadline, total, color, offset }) {
   );
 }
 
+/** One or two dice. Dice with more than six numbers show the number itself. */
+function DiceSlot({ value, rolling, active, canRoll, onRoll, color, size, skin, two, sides }) {
+  const values = Array.isArray(value) ? value : [value];
+  if (two && values.length < 2 && !rolling && value == null) values.push(undefined);
+  const each = values.length > 1 ? Math.round(size * 0.8) : size;
+  if (sides > 6) {
+    return (
+      <div className="two-dice">
+        {values.map((v, i) => (
+          <button key={`${i}-${rolling?.n || 0}`} type="button" className={`num-die ${rolling ? "rolling" : canRoll ? "go" : ""}`} style={{ "--sz": `${each}px` }}
+            disabled={!canRoll} onClick={onRoll} aria-label={canRoll ? "Roll the dice" : `Dice: ${v ?? "not rolled"}`}>{v ?? "?"}</button>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className="two-dice">
+      {values.map((v, i) => (
+        <Dice key={i} value={v} rollKey={rolling?.n} active={active} clickable={canRoll} onRoll={onRoll} color={color} size={each} skin={skin} />
+      ))}
+    </div>
+  );
+}
+
 export default function PlayerPanel({ p, slot, isTurn, isMine, canRoll, onRoll, view, deadline,
   turnSeconds, clockOffset, bubble, teams, talking, voice, reaction }) {
   const small = useMedia("(max-width: 480px), (max-height: 520px)");
@@ -56,6 +81,8 @@ export default function PlayerPanel({ p, slot, isTurn, isMine, canRoll, onRoll, 
   const rolling = view.rolling?.color === p.color ? view.rolling : null;
   const value = rolling ? rolling.value : view.dice[p.color];
   const right = slot === 2 || slot === 3;
+  const kind = view.st?.kind || "ludo";
+  const game = view.st?.game;
   return (
     <motion.div
       className={`panel slot-${slot} ${right ? "right" : ""} ${isTurn ? "turn" : ""} ${talking ? "talking" : ""} ${p.left ? "left" : ""}`}
@@ -84,15 +111,23 @@ export default function PlayerPanel({ p, slot, isTurn, isMine, canRoll, onRoll, 
         <div className="pname">{p.name}{isMine && <em> (you)</em>}{p.left && <em> · left</em>}</div>
         <div className="pmeta">
           {teams && <span className={`team t${p.team}`}>Team {p.team === 0 ? "A" : "B"}</span>}
-          <span className="homes">
-            {[0, 1, 2, 3].map((i) => <i key={i} className={i < p.home ? "on" : ""} />)}
-          </span>
+          {kind === "ludo" && (
+            <span className="homes">
+              {[0, 1, 2, 3].map((i) => <i key={i} className={i < p.home ? "on" : ""} />)}
+            </span>
+          )}
+          {kind === "snakes" && <span className="sq-no">{p.score ? `Square ${p.score}` : "Start"}{game?.config.best_of > 1 && ` · ${game.wins[p.color]} won`}</span>}
           {p.away && <span className="away">auto</span>}
         </div>
       </div>
       <div className="dice-slot">
-        <Dice value={value} rollKey={rolling?.n} active={isTurn} clickable={canRoll} onRoll={onRoll}
-          color={HEX[p.color]} size={diceSize} skin={p.dice || "classic"} />
+        {kind === "carrom" ? (game && !game.practice && <CarromPlayer g={game} color={p.color} />) : kind === "snakes" ? (
+          <DiceSlot value={value} rolling={rolling} active={isTurn} canRoll={canRoll} onRoll={onRoll} color={HEX[p.color]}
+            size={diceSize} skin={p.dice || "classic"} two={game?.config.dice === 2} sides={game?.config.sides} />
+        ) : (
+          <Dice value={value} rollKey={rolling?.n} active={isTurn} clickable={canRoll} onRoll={onRoll}
+            color={HEX[p.color]} size={diceSize} skin={p.dice || "classic"} />
+        )}
       </div>
       <AnimatePresence>
         {bubble && (

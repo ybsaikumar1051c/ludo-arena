@@ -390,6 +390,9 @@ class CarromGame(TurnGame):
         # official: pocketing your own coin (or the queen) together with the striker keeps the turn
         again = bool(own or queen) if foul and cfg["fouls"] == "official" else bool(own or queen) and not foul
 
+        if foul and queen and not own and not ready:
+            again = False                           # law 95(d): she was not yours to take
+
         if queen:
             if cfg["queen"] == "free" and not foul:
                 self._win_queen(c)
@@ -596,7 +599,7 @@ class CarromGame(TurnGame):
 
     def anim_seconds(self) -> float:
         last = self.last or {}
-        wait = last["steps"] * DT + 1.0 if last.get("type") == "shot" else 0.5
+        wait = last["steps"] * DT + 1.6 if last.get("type") == "shot" else 0.5
         return wait + (4.0 if last.get("board") and not self.over else 0)
 
     def to_dict(self) -> dict:

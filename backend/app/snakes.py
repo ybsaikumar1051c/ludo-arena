@@ -37,8 +37,8 @@ CLASSIC = {
 
 # ------------------------------------------------------------------ boards
 def _int(value, low: int, high: int, what: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or int(value) != value \
-            or not low <= value <= high:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high \
+            or int(value) != value:
         raise GameError(f"{what} must be a number from {low} to {high}")
     return int(value)
 
@@ -52,8 +52,8 @@ def _colour(value, i: int) -> str:
     return value.lower() if ok else COLOURS[i % len(COLOURS)]
 
 
-def check_board(data) -> dict:
-    """A clean copy of the board, or a GameError that says what to fix."""
+def check_board(data, config: dict | None = None) -> dict:
+    """A clean copy of the board, or a GameError that says what to fix. `config` = the dice rules it is for."""
     if not isinstance(data, dict):
         raise GameError("Bad board")
     w, h = _int(data.get("w"), MIN_SIDE, MAX_SIDE, "Width"), _int(data.get("h"), MIN_SIDE, MAX_SIDE, "Height")
@@ -84,19 +84,27 @@ def check_board(data) -> dict:
     for it in out["snakes"] + out["ladders"]:
         if it["to"] in starts:
             raise GameError(f"Square {it['to']} ends one snake or ladder and starts another")
-    if not _winnable(out):
+    if not _winnable(out, config):
         raise GameError("Players could get stuck on this board. Remove some snakes near each other.")
     return out
 
 
-def _winnable(board: dict) -> bool:
-    """From every square a player can get to, the finish is still reachable with one ordinary dice."""
-    goal = board["w"] * board["h"]
+def _winnable(board: dict, config: dict | None = None) -> bool:
+    """From every square a player can get to, the finish is still reachable with the match's dice."""
+    cfg = clean_config(config)
+    goal, sides = board["w"] * board["h"], cfg["sides"]
     jump = {it["from"]: it["to"] for it in board["snakes"] + board["ladders"]}
+
+    def moves(at: int) -> set[int]:
+        n = dice_count(cfg, goal, at)
+        lands = {min(at + d, goal) if cfg["finish"] == "pass" else goal - abs(goal - at - d)
+                 for d in range(n, n * sides + 1) if cfg["finish"] != "exact" or at + d <= goal}
+        return {jump.get(to, to) for to in lands}
+
     nexts, seen, todo = {}, {0}, [0]
     while todo:
         at = todo.pop()
-        nexts[at] = {jump.get(at + d, at + d) for d in range(1, 7) if at + d <= goal}
+        nexts[at] = moves(at) if at != goal else set()
         for n in nexts[at] - seen:
             seen.add(n)
             todo.append(n)
@@ -261,11 +269,16 @@ def clean_config(data: dict | None) -> dict:
     return cfg
 
 
+def dice_count(cfg: dict, goal: int, at: int) -> int:
+    """Two dice can't make 1, so close to an exact finish you roll only one."""
+    return 1 if cfg["finish"] == "exact" and goal - at <= cfg["sides"] else cfg["dice"]
+
+
 class SnakesGame(TurnGame):
     def __init__(self, players, rules=None, teams=False, rng=None, config: dict | None = None, board: dict | None = None):
         super().__init__(players, rules, False, rng)
         self.config = clean_config(config)
-        self.board = check_board(board or CLASSIC)
+        self.board = check_board(board or CLASSIC, self.config)
         self.goal = self.board["w"] * self.board["h"]
         self.snakes = {i["from"]: i["to"] for i in self.board["snakes"]}
         self.ladders = {i["from"]: i["to"] for i in self.board["ladders"]}
@@ -281,11 +294,6 @@ class SnakesGame(TurnGame):
     def out(self, color: str) -> bool:
         return super().out(color) or color in self.finished
 
-    def dice_count(self, at: int) -> int:
-        """Two dice can't make 1, so close to an exact finish you roll only one."""
-        close = self.config["finish"] == "exact" and self.goal - at <= self.config["sides"]
-        return 1 if close else self.config["dice"]
-
     def roll(self, value: int | None = None) -> int:
         """Rolls and moves: there is never a choice to make."""
         if self.phase != "roll":
@@ -293,7 +301,7 @@ class SnakesGame(TurnGame):
         cfg, c = self.config, self.current
         player = self.players[c]
         start, sides = player.score, cfg["sides"]
-        faces = [self.rng.randint(1, sides) for _ in range(self.dice_count(start))]
+        faces = [self.rng.randint(1, sides) for _ in range(dice_count(cfg, self.goal, start))]
         if value and 1 <= value <= sides * len(faces):
             faces = [value] if len(faces) == 1 else [value // 2, value - value // 2]
         d = sum(faces)
@@ -392,5 +400,5 @@ class SnakesGame(TurnGame):
 
     def to_dict(self) -> dict:
         return {**super().to_dict(), "dice": self.dice, "faces": self.faces, "board": self.board, "config": self.config,
-                "goal": self.goal, "wins": self.wins, "round": self.round, "skip": sorted(self.skip),
+                "goal": self.goal, "wins": self.wins, "finished": self.finished, "round": self.round, "skip": sorted(self.skip),
                 "ends_at": int(self.ends_at * 1000) if self.ends_at else None}

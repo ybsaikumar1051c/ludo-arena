@@ -7,6 +7,14 @@ import "@fontsource/bungee/latin-400.css";
 import "@fontsource-variable/lexend/wght.css";
 import "./styles.css";
 
+// A page opened before a deploy can ask for a file that no longer exists: load the new version once.
+window.addEventListener("vite:preloadError", (e) => {
+  if (Date.now() - (+sessionStorage.getItem("reloaded") || 0) < 20000) return;
+  e.preventDefault();
+  sessionStorage.setItem("reloaded", Date.now());
+  location.reload();
+});
+
 createRoot(document.getElementById("root")).render(<App />);
 
 // Installable app (Android APK via PWABuilder, iPhone "Add to Home Screen")

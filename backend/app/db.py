@@ -14,6 +14,15 @@ from .config import db_settings
 from .style import clean_prefs
 
 TOKEN_DAYS = 30
+MAX_BOARDS = 50                     # Snakes & Ladders boards one player can keep
+BOARD_CODE = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+BOARD_SELECT = """
+    SELECT b.*, u.username AS owner,
+           (SELECT round(avg(stars), 1)::float FROM board_ratings WHERE board_id = b.id) AS rating,
+           (SELECT count(*) FROM board_ratings WHERE board_id = b.id) AS ratings,
+           (SELECT stars FROM board_ratings WHERE board_id = b.id AND user_id = $1) AS my_stars,
+           EXISTS (SELECT 1 FROM board_favourites WHERE board_id = b.id AND user_id = $1) AS favourite
+    FROM custom_boards b JOIN users u ON u.id = b.owner_id"""
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{3,16}$")
 
 SCHEMA = """
@@ -74,6 +83,35 @@ CREATE INDEX IF NOT EXISTS game_players_user ON game_players (user_id);
 ALTER TABLE game_players ADD COLUMN IF NOT EXISTS left_game BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE games ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'ludo';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS prefs TEXT NOT NULL DEFAULT '{}';
+
+CREATE TABLE IF NOT EXISTS custom_boards (
+    id          SERIAL PRIMARY KEY,
+    code        TEXT NOT NULL UNIQUE,
+    owner_id    INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name        TEXT NOT NULL,
+    visibility  TEXT NOT NULL CHECK (visibility IN ('private', 'unlisted', 'public')),
+    data        JSONB NOT NULL,
+    fingerprint TEXT NOT NULL,
+    difficulty  TEXT NOT NULL,
+    rolls       INT NOT NULL,
+    plays       INT NOT NULL DEFAULT 0,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS custom_boards_owner ON custom_boards (owner_id);
+
+CREATE TABLE IF NOT EXISTS board_ratings (
+    board_id INT NOT NULL REFERENCES custom_boards(id) ON DELETE CASCADE,
+    user_id  INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    stars    INT NOT NULL CHECK (stars BETWEEN 1 AND 5),
+    PRIMARY KEY (board_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS board_favourites (
+    board_id INT NOT NULL REFERENCES custom_boards(id) ON DELETE CASCADE,
+    user_id  INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    PRIMARY KEY (board_id, user_id)
+);
 """
 
 
@@ -339,3 +377,85 @@ class Database:
                GROUP BY u.username HAVING count(*) > 0
                ORDER BY wins DESC, played ASC LIMIT $1""", limit, kind)
         return [{"username": r["username"], "wins": r["wins"], "played": r["played"]} for r in rows]
+
+    # --------------------------------------------------- snakes & ladders boards
+    @staticmethod
+    def _board(row, me: int) -> dict:
+        data = json.loads(row["data"])
+        return {"code": row["code"], "name": row["name"], "visibility": row["visibility"], "data": data,
+                "id": row["fingerprint"], "difficulty": {"label": row["difficulty"], "rolls": row["rolls"]},
+                "plays": row["plays"], "owner": row["owner"], "mine": row["owner_id"] == me,
+                "rating": row["rating"], "ratings": row["ratings"], "my_stars": row["my_stars"],
+                "favourite": row["favourite"], "created_at": row["created_at"].isoformat(),
+                "updated_at": row["updated_at"].isoformat()}
+
+    async def boards(self, me: int, scope: str = "public", q: str = "", theme: str = "",
+                     difficulty: str = "", limit: int = 60) -> list[dict]:
+        where = {"mine": "b.owner_id = $1",
+                 "favourites": "EXISTS (SELECT 1 FROM board_favourites f WHERE f.board_id = b.id AND f.user_id = $1)"
+                               " AND (b.owner_id = $1 OR b.visibility <> 'private')"}.get(scope, "b.visibility = 'public'")
+        order = "b.updated_at DESC" if scope == "mine" else "rating DESC NULLS LAST, b.plays DESC, b.updated_at DESC"
+        rows = await self.pool.fetch(
+            f"""{BOARD_SELECT}
+                WHERE {where}
+                  AND ($2 = '' OR strpos(lower(b.name), lower($2)) > 0 OR strpos(lower(u.username), lower($2)) > 0)
+                  AND ($3 = '' OR b.data->>'theme' = $3) AND ($4 = '' OR b.difficulty = $4)
+                ORDER BY {order} LIMIT $5""", me, q.strip()[:40], theme, difficulty, limit)
+        return [self._board(r, me) for r in rows]
+
+    async def board(self, me: int, code: str) -> dict:
+        row = await self._board_row(me, code)
+        return self._board(row, me)
+
+    async def _board_row(self, me: int, code: str):
+        row = await self.pool.fetchrow(
+            f"{BOARD_SELECT} WHERE b.code = $2 AND (b.owner_id = $1 OR b.visibility <> 'private')", me, code.upper())
+        if not row:
+            raise DBError("Board not found")
+        return row
+
+    async def board_create(self, me: int, name: str, visibility: str, data: dict, fingerprint: str, hard: dict) -> dict:
+        code = "".join(secrets.choice(BOARD_CODE) for _ in range(8))       # 32^8: a clash is not a practical worry
+        async with self.pool.acquire() as con, con.transaction():
+            await con.execute("SELECT 1 FROM users WHERE id = $1 FOR UPDATE", me)     # two saves at once can't pass the limit
+            if await con.fetchval("SELECT count(*) FROM custom_boards WHERE owner_id = $1", me) >= MAX_BOARDS:
+                raise DBError(f"You can keep {MAX_BOARDS} boards. Delete one first.")
+            await con.execute(
+                """INSERT INTO custom_boards (code, owner_id, name, visibility, data, fingerprint, difficulty, rolls)
+                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8)""",
+                code, me, name, visibility, json.dumps(data), fingerprint, hard["label"], hard["rolls"])
+        return await self.board(me, code)
+
+    async def board_update(self, me: int, code: str, name: str, visibility: str, data: dict,
+                           fingerprint: str, hard: dict) -> dict:
+        done = await self.pool.fetchval(
+            """UPDATE custom_boards SET name = $3, visibility = $4, data = $5, fingerprint = $6, difficulty = $7,
+                      rolls = $8, updated_at = now() WHERE code = $2 AND owner_id = $1 RETURNING id""",
+            me, code.upper(), name, visibility, json.dumps(data), fingerprint, hard["label"], hard["rolls"])
+        if not done:
+            raise DBError("Board not found")
+        return await self.board(me, code)
+
+    async def board_delete(self, me: int, code: str) -> None:
+        if not await self.pool.fetchval(
+                "DELETE FROM custom_boards WHERE code = $2 AND owner_id = $1 RETURNING id", me, code.upper()):
+            raise DBError("Board not found")
+
+    async def board_rate(self, me: int, code: str, stars: int) -> dict:
+        row = await self._board_row(me, code)
+        if row["owner_id"] == me:
+            raise DBError("You can't rate your own board")
+        await self.pool.execute(
+            """INSERT INTO board_ratings (board_id, user_id, stars) VALUES ($1, $2, $3)
+               ON CONFLICT (board_id, user_id) DO UPDATE SET stars = excluded.stars""", row["id"], me, stars)
+        return await self.board(me, code)
+
+    async def board_favourite(self, me: int, code: str, on: bool) -> dict:
+        row = await self._board_row(me, code)
+        await self.pool.execute(
+            "INSERT INTO board_favourites (board_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING" if on
+            else "DELETE FROM board_favourites WHERE board_id = $1 AND user_id = $2", row["id"], me)
+        return await self.board(me, code)
+
+    async def board_played(self, code: str) -> None:
+        await self.pool.execute("UPDATE custom_boards SET plays = plays + 1 WHERE code = $1", code.upper())

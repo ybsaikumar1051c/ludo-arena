@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { AuthScreen, FriendsList, FriendsScreen, HistoryScreen, InviteModal, useFriends } from "./components/Account.jsx";
 import GameScreen from "./components/GameScreen.jsx";
 import { Home, Lobby, Setup } from "./components/Screens.jsx";
+import { CarromSetup, SnakesSetup } from "./components/GameSetup.jsx";
+import { saveGame, savedGame } from "./lib/games.js";
 import VoiceBar from "./components/VoiceBar.jsx";
 import { api, auth } from "./lib/api.js";
 import { Net, saveSession, savedSession } from "./lib/net.js";
@@ -19,6 +21,9 @@ import { sound } from "./lib/sound.js";
 import { useGameView } from "./lib/useGameView.js";
 import { useServer } from "./lib/useServer.js";
 import { VoiceChat } from "./lib/voice.js";
+
+const BoardLibrary = lazy(() => import("./components/BoardLibrary.jsx"));
+const BoardCreator = lazy(() => import("./components/BoardCreator.jsx"));
 
 const NO_VOICE = { active: false, muted: false, deafened: false, speaking: {}, connected: [] };
 
@@ -46,6 +51,11 @@ export default function App() {
   const voiceRef = useRef(null);
   const iceRef = useRef([]);
   const initialCode = new URLSearchParams(location.search).get("room") || "";
+  const boardCode = useRef(new URLSearchParams(location.search).get("board") || "");   // a shared snakes board
+  const [kind, setKindState] = useState(() => (boardCode.current ? "snakes" : savedGame()));
+  const [board, setBoard] = useState(null);                // custom snakes board to play on
+  const [editing, setEditing] = useState(null);            // board open in the creator
+  const setKind = (k) => { setKindState(k); saveGame(k); };
 
   const toast = useCallback((text, kind = "info") => {
     const id = Math.random();
@@ -54,7 +64,7 @@ export default function App() {
   }, []);
 
   const friends = useFriends(toast);
-  const { view, push, reset } = useGameView({ onToast: toast });
+  const { view, push, reset, finished } = useGameView({ onToast: toast });
   const send = useCallback((m) => net.current?.send(m), []);
 
   // ---------------------------------------------------------------- account
@@ -213,6 +223,8 @@ export default function App() {
     return () => { net.current.close(); net.current = null; };
   }, [user]);
 
+  useEffect(() => { if (user && boardCode.current && !savedSession()) setScreen("boards"); }, [user]);
+
   // friends' online status refreshes every 20s while on screens that show it
   useEffect(() => {
     if (!user || !["home", "friends", "lobby"].includes(screen)) return undefined;
@@ -272,7 +284,7 @@ export default function App() {
     return map;
   }, [roster]);
 
-  const voiceSlot = st && st.mode !== "local" && st.mode !== "bots" ? (
+  const voiceSlot = st && st.mode !== "local" && st.mode !== "bots" && st.mode !== "practice" ? (
     <VoiceBar voice={voice} roster={roster} mePeer={st.me_peer} onJoin={joinVoice}
       onLeave={() => stopVoice(true)}
       onMute={() => voiceRef.current?.setMuted(!voice.muted)}
@@ -294,7 +306,7 @@ export default function App() {
   /** Ask before leaving. Leaving a running game forfeits it. */
   const requestLeave = () => {
     if (!st) return goHome();
-    if (st.status === "finished") return leave();
+    if (st.status === "finished" || st.mode === "practice") return leave();
     const others = st.players.filter((p) => !p.empty && !p.bot && !p.left && !st.you.includes(p.color));
     let title = "Leave this room?";
     let text = "You will give up your seat.";
@@ -354,29 +366,48 @@ export default function App() {
             requests={friends.data?.incoming?.length || 0}
             onLogout={logout} onStyle={() => setStyleOpen(true)} onFriends={() => setScreen("friends")} onHistory={() => setScreen("history")}
             onPick={(m) => { setMode(m); setScreen("setup"); }}
-            onQuick={() => send({ type: "quick" })}
+            kind={kind} onKind={setKind}
+            onExtra={() => (kind === "carrom" ? send({ type: "create", kind, mode: "practice" }) : setScreen("boards"))}
+            onQuick={() => send({ type: "quick", kind })}
             onJoin={joinRoom} />
         )}
         {user && screen === "friends" && (
           <FriendsScreen key="friends" friends={friends} toast={toast} onBack={() => setScreen("home")}
             onJoin={joinRoom} onPlayWithFriends={() => { setMode("online"); setScreen("setup"); }} />
         )}
-        {user && screen === "history" && <HistoryScreen key="history" onBack={() => setScreen("home")} />}
-        {user && screen === "setup" && (
-          <Setup key="setup" mode={mode} onBack={() => setScreen("home")}
-            onCreate={(opts) => send({ type: "create", mode, ...opts })} />
+        {user && screen === "history" && <HistoryScreen key="history" kind={kind} onBack={() => setScreen("home")} />}
+        {user && screen === "setup" && (() => {
+          const common = { mode, onBack: () => setScreen("home"), onCreate: (opts) => send({ type: "create", kind, mode, ...opts }) };
+          if (kind === "carrom") return <CarromSetup key="setup-c" {...common} />;
+          if (kind === "snakes") return <SnakesSetup key="setup-s" {...common} board={board} onLibrary={() => setScreen("boards")} onClassic={() => setBoard(null)} />;
+          return <Setup key="setup" {...common} />;
+        })()}
+        {user && (screen === "boards" || screen === "creator") && (
+          <Suspense fallback={<LoadingScreen title="Opening boards" text="One moment." />}>
+            {screen === "boards" ? (
+              <BoardLibrary initialCode={boardCode.current} toast={toast}
+                onBack={() => { boardCode.current = ""; history.replaceState(null, "", "/"); setScreen("home"); }}
+                onPlay={(b) => { boardCode.current = ""; history.replaceState(null, "", "/"); setKind("snakes"); setBoard(b); setScreen("setup"); }}
+                onCreate={() => { setEditing(null); setScreen("creator"); }}
+                onEdit={(b) => { setEditing(b); setScreen("creator"); }} />
+            ) : (
+              <BoardCreator initial={editing} toast={toast} onBack={() => setScreen("boards")}
+                onPlay={(b) => { setKind("snakes"); setBoard(b); setScreen("setup"); }} onSaved={setEditing} />
+            )}
+          </Suspense>
         )}
         {user && screen === "lobby" && st && (
           <Lobby key="lobby" st={st} clockOffset={clockOffset} toast={toast} speaking={speaking}
             voiceSlot={voiceSlot}
             friendsSlot={<FriendsList data={friends.data} onInvite={sendInvite} invited={invited} compact />}
             onStart={() => send({ type: "start" })}
+            onSeat={(color) => send({ type: "seat", color })} onReady={(on) => send({ type: "ready", on })}
             onAddBot={(color) => send({ type: "add_bot", color })}
             onRemove={(color) => send({ type: "remove_seat", color })}
             onLeave={requestLeave} chat={roomChat} />
         )}
         {user && screen === "game" && st?.game && (
-          <GameScreen key="game" view={view} send={send} onLeave={requestLeave}
+          <GameScreen key="game" view={view} onBoardDone={finished} send={send} onLeave={requestLeave}
             clockOffset={clockOffset} bubbles={bubbles} reactions={reactions} onStyle={() => setStyleOpen(true)}
             chat={roomChat}
             voiceSlot={voiceSlot && <VoiceBar compact voice={voice} roster={roster} mePeer={st.me_peer} onJoin={joinVoice}

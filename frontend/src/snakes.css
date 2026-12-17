@@ -1,0 +1,32 @@
+/* Snakes & Ladders board */
+.snk-svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.snk-number { font-family: "Lexend Variable", sans-serif; font-weight: 750; letter-spacing: -0.02em; pointer-events: none; }
+.snk-hit { fill: none; stroke: transparent; stroke-width: 0.5; pointer-events: stroke; }
+.snk-link.selected .snk-hit { stroke: var(--accent); stroke-opacity: 0.75; stroke-linecap: round; }
+
+.snk-stage { position: relative; width: 100%; max-height: 100%; margin: auto; border-radius: clamp(8px, 2.4%, 16px); background: var(--snk-bg);
+  box-shadow: inset 0 0 0 2px rgba(255,255,255,0.28), inset 0 -5px 0 rgba(0,0,0,0.25), 0 6px 0 rgba(10,18,48,0.45), 0 20px 36px rgba(0,0,0,0.35); }
+.snk-squares { position: absolute; }
+.snk-squares > .snk-svg { position: absolute; inset: 0; }
+.snk-tray { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.snk-tray text { font: 400 0.42px var(--display); fill: #fff; opacity: 0.85; }
+.snk-fx { inset: 0; width: 100%; height: 100%; }
+
+.snk-token { width: calc(92% / var(--snk-w)); aspect-ratio: 1; transform-origin: 50% 50%; pointer-events: none; }
+.snk-turn { position: absolute; left: 2%; right: 2%; bottom: -8%; height: 46%; border-radius: 50%; border: 2px solid var(--tc); box-shadow: 0 0 0 2px #fff; animation: ring-out 1.15s ease-out infinite; }
+.snk-bulge { position: absolute; left: 0; top: 0; z-index: 8; width: calc(92% / var(--snk-w)); aspect-ratio: 1; border-radius: 50%; transform: scale(0);
+  background: radial-gradient(circle at 36% 30%, rgba(255,255,255,0.55), transparent 45%), var(--c); box-shadow: 0 0 0 2px rgba(0,0,0,0.4); }
+
+/* heads are separate layers: only these small pieces repaint while the snakes idle */
+.snk-head { position: absolute; z-index: 9; aspect-ratio: 1; pointer-events: none; }
+.snk-head > div, .snk-head > div > div { width: 100%; height: 100%; }
+.snk-head svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.snk-head svg.idle { will-change: transform; animation: snk-sway 2.6s ease-in-out calc(var(--i) * -0.63s) infinite alternate; }
+.snk-tongue { transform-box: fill-box; transform-origin: 0 50%; }
+.snk-eye { transform-box: fill-box; transform-origin: 50% 50%; }
+.idle .snk-tongue { animation: snk-tongue 3.4s linear calc(var(--i) * -0.77s) infinite; }
+.idle .snk-eye { animation: snk-blink 4.3s linear calc(var(--i) * -1.1s) infinite; }
+@keyframes snk-sway { from { transform: rotate(-7deg); } to { transform: rotate(7deg); } }
+@keyframes snk-tongue { 0%, 72%, 84%, 100% { transform: scaleX(0); } 76%, 80%, 90% { transform: scaleX(1); } }
+@keyframes snk-blink { 0%, 93%, 100% { transform: none; } 96% { transform: scale(0.12, 1); } }
+@media (prefers-reduced-motion: reduce) { .snk-head svg, .snk-head svg *, .snk-turn { animation: none !important; } }

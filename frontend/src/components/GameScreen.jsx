@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { lazy, Suspense } from "react";
 import { COLORS, HEX, QUAD_INDEX } from "../lib/board.js";
 import { sound } from "../lib/sound.js";
 import { Icon, Pawn } from "./Art.jsx";
@@ -10,6 +11,17 @@ import { screenAnim } from "./Screens.jsx";
 import { COOLDOWN_MS, QUICK_MESSAGES, REACTION_GROUPS, SUGGEST } from "../lib/reactions.js";
 import { ChatButton } from "./ChatPanel.jsx";
 import { Portal, useAnchor } from "./Overlay.jsx";
+import { BoardResult, CarromBar, CarromSheet, Clock, RoundBanner } from "./CarromScore.jsx";
+import { GameIcon } from "./GameSwitch.jsx";
+
+// loaded only when that game is played
+const CarromBoard = lazy(() => import("./CarromBoard.jsx"));
+const SnakesBoard = lazy(() => import("./SnakesBoard.jsx").then(({ default: Inner, boardAspect }) => ({
+  // boards aren't always square, and must never be taller than the space for them
+  default: (props) => <div style={{ width: `min(100%, calc(var(--board) * ${boardAspect(props.board)}))`, margin: "0 auto" }}><Inner {...props} /></div>,
+})));
+
+const LAYOUTS = [["full", "Full board"], ["aim", "Aim"], ["power", "Power"], ["queen", "Queen cover"], ["rebound", "Rebounds"]];
 
 /** ⚙️ menu: sound on/off and dice & theme (keeps the top bar short on phones). */
 function SettingsMenu({ onStyle }) {
@@ -206,6 +218,8 @@ function Results({ st, onRematch, onHome }) {
               {byColor[c]?.name}
               {byColor[c]?.left && <small className="left-tag">left</small>}
               {st.teams && <small className={`team t${byColor[c].team}`}>Team {byColor[c].team ? "B" : "A"}</small>}
+              {st.kind === "carrom" && <span className="pts">{byColor[c]?.score} pts</span>}
+              {st.kind === "snakes" && <span className="pts">{g.config.best_of > 1 ? `${g.wins[c]} won` : byColor[c]?.score === g.goal ? "Finished" : `Square ${byColor[c]?.score}`}</span>}
             </motion.li>
           ))}
         </ol>
@@ -218,13 +232,18 @@ function Results({ st, onRematch, onHome }) {
   );
 }
 
-export default function GameScreen({ view, send, onLeave, clockOffset, bubbles, reactions, voiceSlot, speaking, voiceMembers, onStyle, chat }) {
+const bySlotName = (st, color) => st.players.find((p) => p.color === color)?.name || color;
+
+export default function GameScreen({ view, send, onLeave, clockOffset, bubbles, reactions, voiceSlot, speaking, voiceMembers, onStyle, chat, onBoardDone }) {
   const st = view.st;
   const g = st.game;
   const rotation = st.mode !== "local" && st.you.length ? QUAD_INDEX[st.you[0]] : 0;
   const myTurn = g && !g.over && st.you.includes(g.turn) && !view.busy;
   const canRoll = myTurn && g.phase === "roll";
   const canMove = myTurn && g.phase === "move";
+  const kind = st.kind || "ludo";
+  const canShoot = myTurn && g.phase === "aim";
+  const [sheet, setSheet] = useState(false);
   const roll = () => canRoll && send({ type: "roll" });
 
   useEffect(() => {
@@ -236,7 +255,7 @@ export default function GameScreen({ view, send, onLeave, clockOffset, bubbles, 
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  useEffect(() => { if (canRoll && st.mode !== "local") sound.turn(); }, [canRoll, st.mode]);
+  useEffect(() => { if ((canRoll || canShoot) && st.mode !== "local" && st.mode !== "practice") sound.turn(); }, [canRoll, canShoot, st.mode]);
 
   const bySlot = {};
   for (const p of st.players) bySlot[(QUAD_INDEX[p.color] - rotation + 4) % 4] = p;
@@ -260,6 +279,12 @@ export default function GameScreen({ view, send, onLeave, clockOffset, bubbles, 
     if (myTurn) hint = g.phase === "roll" ? "Your turn — roll the dice!" : "Pick a token to move";
     if (st.mode === "local" && myTurn) hint = `${turnName}: ${g.phase === "roll" ? "roll the dice" : "pick a token"}`;
     if (!myTurn) hint = `${turnName} is playing…`;
+    if (kind === "carrom" && myTurn) {
+      // how to shoot is explained right under the board
+      const own = g.config.ownership === "traditional" && g.owners[g.sides.findIndex((x) => x.includes(g.turn))];
+      const what = g.queen_by === g.turn ? "cover the queen!" : own ? `pocket the ${own} coins` : "pocket any coin";
+      hint = g.practice ? "" : `${st.mode === "local" ? turnName : "Your turn"}: ${what}`;
+    }
     if (st.teams && g.mover && g.mover !== g.turn && myTurn) hint = "You're home — moving your partner's tokens!";
   }
 
@@ -268,29 +293,64 @@ export default function GameScreen({ view, send, onLeave, clockOffset, bubbles, 
       <header className="topbar">
         <button className="icon" onClick={onLeave} title="Leave" aria-label="Leave"><Icon name="close" /></button>
         <div className="room-tag">
-          {st.mode === "online" || st.mode === "quick" ? <>Room <b>{st.code}</b></> : st.mode === "bots" ? "vs Computer" : "Pass & Play"}
+          {kind !== "ludo" && <GameIcon kind={kind} />}
+          {st.mode === "online" || st.mode === "quick" ? <>Room <b>{st.code}</b></> : st.mode === "bots" ? "vs Computer" : st.mode === "practice" ? "Practice" : "Pass & Play"}
           {st.teams && <span className="tag">Teams</span>}
         </div>
         {voiceSlot}
-        {st.mode !== "local" && <Reactions send={send} view={view} />}
+        {st.mode !== "local" && st.mode !== "practice" && <Reactions send={send} view={view} />}
         {chat && <ChatButton unread={chat.unread} open={chat.open} onClick={chat.toggle} />}
         <SettingsMenu onStyle={onStyle} />
       </header>
 
-      <div className="table">
-        <div className="panel-row top">{panel(1)}{panel(2)}</div>
-        <motion.div className="board-frame" initial={{ scale: 0.8, opacity: 0 }}
+      <div className={`table ${kind}-table`}>
+        {!g?.practice && <div className="panel-row top">{panel(1)}{panel(2)}</div>}
+        <motion.div className={`board-frame ${kind}`} initial={{ scale: 0.8, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 190, damping: 18 }}>
-          <Board view={view} rotation={rotation} canMove={canMove}
-            onMove={(idx) => send({ type: "move", token: idx })} />
+          {kind === "ludo" && (
+            <Board view={view} rotation={rotation} canMove={canMove}
+              onMove={(idx) => send({ type: "move", token: idx })} />
+          )}
+          <Suspense fallback={<div className="board-wait" style={{ aspectRatio: 1 }} />}>
+            {kind === "carrom" && g && (
+              <CarromBoard game={g} shot={view.shot} onShotDone={onBoardDone} players={st.players} turn={g.turn}
+                side={st.mode === "local" ? QUAD_INDEX[g.turn] : rotation} canShoot={!!canShoot} sound={sound}
+                onShoot={(s) => send({ type: "shoot", ...s })} practice={g.practice}
+                onArrange={(coins) => send({ type: "arrange", coins })} />
+            )}
+            {kind === "snakes" && g && (
+              <SnakesBoard board={g.board} players={st.players.filter((p) => !p.empty)} step={view.step} onStepDone={onBoardDone} turn={g.turn} />
+            )}
+          </Suspense>
+          <AnimatePresence>
+            {view.banner?.board && <BoardResult key="b" st={st} board={view.banner.board} carry={g.config.next_board === "carry"} />}
+            {view.banner?.round && (
+              <RoundBanner key="r" title={`${bySlotName(st, view.banner.round.winner)} won round ${view.banner.round.n}`}>
+                <p className="rb-points">{Object.entries(view.banner.round.wins).map(([c, n]) => <span key={c}>{bySlotName(st, c)} <b>{n}</b></span>)}</p>
+              </RoundBanner>
+            )}
+          </AnimatePresence>
         </motion.div>
-        <div className="panel-row bottom">{panel(0)}{panel(3)}</div>
+        {!g?.practice && <div className="panel-row bottom">{panel(0)}{panel(3)}</div>}
+        {kind === "carrom" && g && !g.practice && <CarromBar g={g} offset={clockOffset} onOpen={() => setSheet(true)} />}
+        {kind === "snakes" && g?.ends_at && <div className="match-bar">Time left <Clock endsAt={g.ends_at} offset={clockOffset} /></div>}
+        {g?.practice && (
+          <div className="practice-bar chips">
+            {LAYOUTS.map(([id, text]) => (
+              <button key={id} type="button" className={g.config.layout === id ? "on" : ""} disabled={view.busy}
+                onClick={() => send({ type: "arrange", layout: id })}>{text}</button>
+            ))}
+          </div>
+        )}
         <motion.div key={hint} className={`hint ${myTurn ? "mine" : ""}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
           {hint}
         </motion.div>
       </div>
 
 
+      <AnimatePresence>
+        {sheet && kind === "carrom" && g && <CarromSheet st={st} onClose={() => setSheet(false)} />}
+      </AnimatePresence>
       <AnimatePresence>
         {g?.over && !view.busy && (
           <Results st={st} onRematch={() => send({ type: "rematch" })} onHome={onLeave} />

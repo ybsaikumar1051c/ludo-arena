@@ -18,6 +18,24 @@ Online multiplayer Ludo with a **Python (FastAPI + WebSockets)** backend and a *
 - **Stored results:** every finished game (except Pass & Play) is saved with each player's rank, team, win or loss, tokens home and captures. Players can see their stats, recent games and a leaderboard.
 - **Live voice chat** in online rooms, both in the lobby and during the game. It connects players directly to each other over WebRTC, with the game server passing on the connection setup. There are controls to mute the mic and to mute everyone else, a speaking glow on the talking player's avatar, and mic badges.
 
+## The three games
+
+Pick a game with the icons on the home screen. Accounts, friends, rooms, chat, voice and reactions are shared.
+
+**Carrom** (`backend/app/carrom.py`): free for all (2, 3 or 4 players, any coin), official singles and doubles (black against white),
+custom colour ownership, and practice with preset or self-made layouts. Settings: boards, target points, time limit, queen rule,
+fouls, coin points, tie-break, computer level, and whether the next board starts full or only with the coins that are left.
+The official settings follow the Laws of Carrom adopted by the ICF in 1993. The server runs the physics and decides the result;
+browsers replay the same shot with `frontend/src/lib/carromPhysics.js`, which a test keeps identical to the Python version.
+
+**Snakes & Ladders** (`backend/app/snakes.py`): the classic board or your own. The board creator makes boards from 5x5 to 15x15 by
+tapping or dragging, or generates random ones (level, lengths, locked pieces, repeatable seed). Boards can be saved, shared with
+a link, published, rated, exported and imported. Every board is checked, so a match can always be finished.
+
+WebSocket messages added for them: `create` / `quick` take `kind` (`ludo`, `carrom`, `snakes`), `config` and `board`;
+`shoot {pos, dx, dy, power}`, `arrange` (practice), `seat {color}`, `ready {on}`. REST: `/api/boards...`, and `?kind=` on
+`/api/history` and `/api/leaderboard`. Tables are created and updated when the backend starts.
+
 ## Run it
 
 Requires Python 3.10+, Node 18+ and PostgreSQL. Each half has its own folder:

@@ -187,3 +187,28 @@ export const sound = {
     }
   },
 };
+
+// ---- carrom: wood on wood. `power` is 0..1.
+let lastKnock = 0;
+sound.strike = (power = 0.5) => {
+  hiss(0, 0.02, 0.06 + power * 0.16, 2100, 3);
+  tone(430, 0.06, "triangle", 0.05 + power * 0.1, 0, 250);
+};
+sound.knock = (power = 0.5) => {                 // coin against coin; many land at once, so thin them out
+  const now = performance.now();
+  if (now - lastKnock < 22 || power < 0.02) return;
+  lastKnock = now;
+  const pitch = 0.9 + Math.random() * 0.25;
+  hiss(0, 0.014, 0.03 + power * 0.2, 3400 * pitch, 5);
+  tone(1250 * pitch, 0.035, "triangle", 0.015 + power * 0.1, 0, 800 * pitch);
+};
+sound.cushion = (power = 0.5) => {
+  if (power < 0.03) return;
+  tone(190, 0.07, "triangle", 0.03 + power * 0.14, 0, 110);
+  hiss(0, 0.02, 0.02 + power * 0.07, 900, 2);
+};
+sound.pot = () => {                              // the drop, then a soft landing in the net
+  tone(310, 0.12, "sine", 0.13, 0, 95);
+  hiss(0.05, 0.07, 0.09, 700, 1.4, 260);
+  hiss(0.15, 0.05, 0.05, 1500, 2);
+};

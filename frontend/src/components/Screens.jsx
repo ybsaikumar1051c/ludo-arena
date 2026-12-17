@@ -8,6 +8,8 @@ import { usePrefs } from "../lib/styles.js";
 import { Icon, Logo, Pawn } from "./Art.jsx";
 import Dice from "./Dice.jsx";
 import { PawnLoader } from "./Loading.jsx";
+import { GameIcon, GameSwitch } from "./GameSwitch.jsx";
+import { GAMES, summary } from "../lib/games.js";
 
 export const screenAnim = {
   initial: { opacity: 0, y: 24 },
@@ -15,7 +17,7 @@ export const screenAnim = {
   transition: { duration: 0.32, ease: [0.2, 0.8, 0.2, 1] },
 };
 
-function Btn({ children, className = "", ...rest }) {
+export function Btn({ children, className = "", ...rest }) {
   return (
     <motion.button whileHover={{ scale: 1.04, y: -2 }} whileTap={{ scale: 0.95 }}
       className={`btn ${className}`} onMouseDown={() => sound.click()} {...rest}>
@@ -56,9 +58,57 @@ function ModeBoard({ online, onQuick, onPick }) {
   );
 }
 
+/** Same four ways to play, dressed for the other two games. */
+function GameMenu({ kind, online, onQuick, onPick, onExtra }) {
+  const modes = [
+    { id: "bots", title: "Computer", text: kind === "carrom" ? "Easy to hard" : "Play the bots", go: () => onPick("bots") },
+    { id: "quick", title: "Online", text: "Quick match", go: onQuick, off: !online },
+    { id: "online", title: "Friends", text: "Private room", go: () => onPick("online"), off: !online },
+    { id: "local", title: "Pass & Play", text: "One device", go: () => onPick("local") },
+  ];
+  return (
+    <>
+      <nav className={`game-menu ${kind}`} aria-label="Game modes">
+        {modes.map((m, i) => (
+          <button key={`${kind}-${m.id}`} style={{ "--i": i }} disabled={m.off} onClick={() => { sound.click(); m.go(); }}>
+            <span className="gm-art"><MenuArt kind={kind} n={i} /></span>
+            <b>{m.title}</b><small>{m.text}</small>
+          </button>
+        ))}
+      </nav>
+      <button className="extra-btn" disabled={!online} onClick={() => { sound.click(); onExtra(); }}>
+        <GameIcon kind={kind} /> {kind === "carrom" ? "Practice alone" : "Create and browse boards"}
+      </button>
+    </>
+  );
+}
+
+function MenuArt({ kind, n }) {
+  if (kind === "carrom") {
+    const sets = [["#fff4dc", "#e0263f"], ["#fff4dc", "#221f27", "#e0263f"], ["#e0263f", "#fff4dc"], ["#221f27", "#fff4dc"]][n];
+    return (
+      <svg viewBox="0 0 100 100" aria-hidden>
+        {sets.map((c, i) => [[62, 34], [30, 52], [66, 74]][i].concat(c)).map(([x, y, c]) => (
+          <g key={`${x}${y}`}><circle cx={x} cy={y + 3} r="21" fill="rgba(0,0,0,0.25)" /><circle cx={x} cy={y} r="21" fill={c} />
+            <circle cx={x} cy={y} r="14" fill="none" stroke={c === "#221f27" ? "#5b5664" : "rgba(0,0,0,0.18)"} strokeWidth="2.500" /><circle cx={x} cy={y} r="6" fill="none" stroke={c === "#221f27" ? "#5b5664" : "rgba(0,0,0,0.18)"} strokeWidth="2.500" /></g>
+        ))}
+      </svg>
+    );
+  }
+  return n % 2 === 0 ? (
+    <svg viewBox="0 0 100 100" aria-hidden fill="none" strokeLinecap="round">
+      <path d="M78 22C46 18 40 40 60 50s14 34-30 30" stroke={["#ffd34d", "", "#8fe3b0"][n]} strokeWidth="15" />
+      <path d="M78 22C46 18 40 40 60 50s14 34-30 30" stroke="rgba(0,0,0,0.22)" strokeWidth="5" strokeDasharray="1 12" />
+      <circle cx="80" cy="22" r="11" fill={["#ffd34d", "", "#8fe3b0"][n]} /><circle cx="84" cy="18" r="3.500" fill="#fff" /><circle cx="85" cy="18" r="1.800" fill="#111" />
+    </svg>
+  ) : (
+    <svg viewBox="0 0 100 100" aria-hidden><path d="M34 92 58 10M62 96 86 14M40 74l28 4M46 54l28 4M51 34l28 4" stroke={n === 1 ? "#ffd89a" : "#ffc2e6"} strokeWidth="8" strokeLinecap="round" fill="none" /></svg>
+  );
+}
+
 const CONNECTION = { online: "Connected", connecting: "Connecting to the game server…", offline: "Connection lost. Trying again…" };
 
-export function Home({ user, stats, requests, onLogout, onStyle, onFriends, onHistory, onPick, onQuick, onJoin, initialCode, status }) {
+export function Home({ user, stats, requests, onLogout, onStyle, onFriends, onHistory, onPick, onQuick, onJoin, initialCode, status, kind, onKind, onExtra }) {
   const [code, setCode] = useState(initialCode || "");
   const online = status === "online";
   return (
@@ -73,7 +123,11 @@ export function Home({ user, stats, requests, onLogout, onStyle, onFriends, onHi
           <button className="mini ghost" onClick={onLogout}>Log out</button>
         </header>
         <Logo />
-        <ModeBoard online={online} onQuick={onQuick} onPick={onPick} />
+        <div className="play">
+          <GameSwitch kind={kind} onChange={onKind} />
+          {kind === "ludo" ? <ModeBoard online={online} onQuick={onQuick} onPick={onPick} />
+            : <GameMenu key={kind} {...{ kind, online, onQuick, onPick, onExtra }} />}
+        </div>
         <div className="home-foot">
           <div className="nav-row">
             <Btn className="dark small" onClick={onFriends}>
@@ -94,7 +148,7 @@ export function Home({ user, stats, requests, onLogout, onStyle, onFriends, onHi
   );
 }
 
-function Toggle({ label, hint, value, onChange }) {
+export function Toggle({ label, hint, value, onChange }) {
   return (
     <label className="toggle">
       <div>
@@ -171,7 +225,9 @@ export function Setup({ mode, onBack, onCreate }) {
   );
 }
 
-export function Lobby({ st, onStart, onAddBot, onRemove, onLeave, clockOffset, toast, friendsSlot, voiceSlot, speaking, chat }) {
+export function Lobby({ st, onStart, onAddBot, onRemove, onLeave, clockOffset, toast, friendsSlot, voiceSlot, speaking, chat, onSeat, onReady }) {
+  const rules = summary(st.kind, st.config, st.teams);
+  const me = st.players.find((p) => st.you.includes(p.color));
   const link = `${location.origin}/?room=${st.code}`;
   const filled = st.players.filter((p) => !p.empty).length;
   const [, force] = useState(0);
@@ -189,7 +245,8 @@ export function Lobby({ st, onStart, onAddBot, onRemove, onLeave, clockOffset, t
       <div className="card wide">
         <div className="card-head">
           <button className="back" onClick={onLeave} aria-label="Back"><Icon name="back" /></button>
-          <h2>{st.mode === "quick" ? "Finding players…" : "Room"}</h2>
+          <GameIcon kind={st.kind || "ludo"} />
+          <h2>{st.mode === "quick" ? "Finding players…" : GAMES[st.kind]?.short || GAMES[st.kind]?.title || "Room"}</h2>
           {chat && <ChatButton unread={chat.unread} open={chat.open} onClick={chat.toggle} />}
         </div>
         {st.mode !== "quick" ? (
@@ -205,6 +262,12 @@ export function Lobby({ st, onStart, onAddBot, onRemove, onLeave, clockOffset, t
           <div className="searching">
             <PawnLoader />
             <p>{left !== null ? `Starting in ${left}s — empty seats get bots` : "Starting…"}</p>
+          </div>
+        )}
+        {(rules.length > 0 || st.board) && (
+          <div className="rule-tags" aria-label="Rules">
+            {st.board && <span><b>{st.board.name}</b></span>}
+            {rules.map((r) => <span key={r}>{r}</span>)}
           </div>
         )}
         <div className="seats">
@@ -225,6 +288,8 @@ export function Lobby({ st, onStart, onAddBot, onRemove, onLeave, clockOffset, t
                     return <small className={`team t${t}`}>Team {t ? "B" : "A"}</small>;
                   })()}
                 </span>
+                {!p.empty && !p.bot && p.ready && <span className="ready">Ready</span>}
+                {p.empty && st.mode !== "quick" && <button className="mini ghost" onClick={() => onSeat(p.color)}>Sit here</button>}
                 {st.host && st.mode !== "quick" && (p.empty
                   ? <button className="mini" onClick={() => onAddBot(p.color)}>+ Bot</button>
                   : !st.you.includes(p.color) && <button className="mini ghost" onClick={() => onRemove(p.color)}>✕</button>)}
@@ -243,7 +308,12 @@ export function Lobby({ st, onStart, onAddBot, onRemove, onLeave, clockOffset, t
           <Btn className="primary big" onClick={onStart} disabled={filled < 2 || (st.teams && filled < 4)}>
             Start Game ({filled}/{st.capacity})
           </Btn>
-        ) : <p className="muted center">Waiting for the host to start…</p>)}
+        ) : (
+          <>
+            <Btn className={`${me?.ready ? "dark" : "primary"} big`} onClick={() => onReady(!me?.ready)}>{me?.ready ? "Not ready" : "I'm ready"}</Btn>
+            <p className="muted center">Waiting for the host to start…</p>
+          </>
+        ))}
       </div>
     </motion.section>
   );

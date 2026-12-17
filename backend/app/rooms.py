@@ -64,13 +64,13 @@ def _kind(msg: dict) -> str:
     return msg["kind"] if isinstance(msg.get("kind"), str) and msg["kind"] in KINDS else "ludo"
 
 
-def _board(data) -> dict | None:
+def _board(data, config: dict) -> dict | None:
     """A custom Snakes & Ladders board sent with "create"; None is the classic board."""
     if not isinstance(data, dict):
         return None
     name = " ".join(str(data.get("name") or "").split())[:40] or "Custom board"
     code = data.get("code") if isinstance(data.get("code"), str) else None
-    return {"name": name, "code": code, "data": snakes.check_board(data.get("data"))}
+    return {"name": name, "code": code, "data": snakes.check_board(data.get("data"), config)}
 
 
 class Room:
@@ -521,7 +521,8 @@ class Manager:
         if kind == "carrom":
             config = carrom.clean_config(config, capacity, teams)
         elif kind == "snakes":
-            config, board = snakes.clean_config(config), _board(msg.get("board"))
+            config = snakes.clean_config(config)
+            board = _board(msg.get("board"), config)
         room = self.create_room(mode, capacity, teams, rules, kind=kind, config=config if kind != "ludo" else None, board=board)
         session = secrets.token_urlsafe(16)
         room.host = session
@@ -707,7 +708,7 @@ class Manager:
         """Move to a free seat in the lobby: that is how teams and playing order are picked."""
         room = self.require_room(conn)
         color, mine = msg.get("color"), room.controls(conn.session)
-        if room.status != "lobby" or not mine or color not in room.seats or room.seats[color]:
+        if room.status != "lobby" or not mine or not isinstance(color, str) or color not in room.seats or room.seats[color]:
             raise GameError("That seat is taken")
         player, room.seats[mine[0]] = room.seats[mine[0]], None
         player.color = color

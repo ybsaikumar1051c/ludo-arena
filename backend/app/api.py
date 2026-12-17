@@ -1,10 +1,15 @@
-"""REST endpoints: accounts, friends, stats/history, leaderboard."""
+"""REST endpoints: accounts, friends, stats/history, leaderboard, Snakes & Ladders boards."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
-from pydantic import BaseModel
+import asyncio
+from typing import Literal
 
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from . import snakes
 from .db import Database, DBError
+from .game import GameError
 
 router = APIRouter(prefix="/api")
 
@@ -151,3 +156,111 @@ async def history(kind: str | None = None, user: dict = Depends(current_user), d
 @router.get("/leaderboard")
 async def leaderboard(kind: str | None = None, user: dict = Depends(current_user), db: Database = Depends(get_db)) -> list:
     return await db.leaderboard(kind=kind)
+
+
+# ------------------------------------------------------- snakes & ladders boards
+class BoardBody(BaseModel):
+    name: str = Field(default="", max_length=200)
+    visibility: Literal["private", "unlisted", "public"] = "private"
+    data: dict
+
+
+class Stars(BaseModel):
+    stars: int = Field(ge=1, le=5)
+
+
+class Favourite(BaseModel):
+    on: bool = True
+
+
+async def _work(fn, *args):
+    """Board building takes a moment of CPU: keep it off the event loop that runs the live games."""
+    try:
+        return await asyncio.to_thread(fn, *args)
+    except GameError as e:
+        raise HTTPException(400, str(e)) from None
+
+
+def _examine(data: dict) -> dict:
+    board = snakes.check_board(data)
+    return {"board": board, "id": snakes.board_id(board), "difficulty": snakes.difficulty(board)}
+
+
+def _random(options: dict) -> dict:
+    board = snakes.random_board(options)
+    return {"board": board, "id": snakes.board_id(board), "difficulty": snakes.difficulty(board)}
+
+
+async def _save_args(body: BoardBody) -> tuple:
+    done = await _work(_examine, body.data)
+    name = " ".join(body.name.split())[:40] or "My board"
+    return name, body.visibility, done["board"], done["id"], done["difficulty"]
+
+
+@router.get("/boards")
+async def boards(scope: Literal["mine", "public", "favourites"] = "public", q: str = "", theme: str = "",
+                 difficulty: str = "", user: dict = Depends(current_user), db: Database = Depends(get_db)) -> list:
+    return await db.boards(user["id"], scope, q, theme, difficulty)
+
+
+@router.post("/boards/random")
+async def board_random(options: dict, user: dict = Depends(current_user)) -> dict:
+    return await _work(_random, options)
+
+
+@router.post("/boards/check")
+async def board_check(data: dict, user: dict = Depends(current_user)) -> dict:
+    return await _work(_examine, data)
+
+
+@router.post("/boards")
+async def board_create(body: BoardBody, user: dict = Depends(current_user), db: Database = Depends(get_db)) -> dict:
+    args = await _save_args(body)
+    try:
+        return await db.board_create(user["id"], *args)
+    except DBError as e:
+        fail(e)
+
+
+@router.get("/boards/{code}")
+async def board_get(code: str, user: dict = Depends(current_user), db: Database = Depends(get_db)) -> dict:
+    try:
+        return await db.board(user["id"], code)
+    except DBError as e:
+        raise HTTPException(404, str(e)) from None
+
+
+@router.put("/boards/{code}")
+async def board_update(code: str, body: BoardBody, user: dict = Depends(current_user),
+                       db: Database = Depends(get_db)) -> dict:
+    args = await _save_args(body)
+    try:
+        return await db.board_update(user["id"], code, *args)
+    except DBError as e:
+        fail(e)
+
+
+@router.delete("/boards/{code}")
+async def board_delete(code: str, user: dict = Depends(current_user), db: Database = Depends(get_db)) -> dict:
+    try:
+        await db.board_delete(user["id"], code)
+    except DBError as e:
+        fail(e)
+    return {"ok": True}
+
+
+@router.post("/boards/{code}/rate")
+async def board_rate(code: str, body: Stars, user: dict = Depends(current_user), db: Database = Depends(get_db)) -> dict:
+    try:
+        return await db.board_rate(user["id"], code, body.stars)
+    except DBError as e:
+        fail(e)
+
+
+@router.post("/boards/{code}/favourite")
+async def board_favourite(code: str, body: Favourite, user: dict = Depends(current_user),
+                          db: Database = Depends(get_db)) -> dict:
+    try:
+        return await db.board_favourite(user["id"], code, body.on)
+    except DBError as e:
+        fail(e)
