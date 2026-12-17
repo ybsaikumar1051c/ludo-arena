@@ -50,6 +50,7 @@ export default function App() {
   const net = useRef(null);
   const voiceRef = useRef(null);
   const iceRef = useRef([]);
+  const leaving = useRef(false);             // "leave" sent, not answered yet
   const initialCode = new URLSearchParams(location.search).get("room") || "";
   const boardCode = useRef(new URLSearchParams(location.search).get("board") || "");   // a shared snakes board
   const [kind, setKindState] = useState(() => (boardCode.current ? "snakes" : savedGame()));
@@ -132,9 +133,11 @@ export default function App() {
         setResuming(false);
         break;
       case "joined":
+        leaving.current = false;
         saveSession({ code: m.code, session: m.session });
         break;
       case "state":
+        if (leaving.current) break;                        // sent before the server saw us leave
         setClockOffset(m.server_time - Date.now());
         push(m);
         setScreen(m.status === "lobby" ? "lobby" : "game");
@@ -206,7 +209,8 @@ export default function App() {
         goHome();
         break;
       case "left":
-        goHome();
+        if (leaving.current) leaving.current = false;      // we are home already, maybe on the next screen
+        else goHome();
         break;
       default:
     }
@@ -299,6 +303,7 @@ export default function App() {
 
   const leave = () => {
     setConfirm(null);
+    leaving.current = true;
     send({ type: "leave" });
     goHome();
   };
