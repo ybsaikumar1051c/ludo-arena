@@ -72,6 +72,7 @@ CREATE TABLE IF NOT EXISTS game_players (
 );
 CREATE INDEX IF NOT EXISTS game_players_user ON game_players (user_id);
 ALTER TABLE game_players ADD COLUMN IF NOT EXISTS left_game BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE games ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'ludo';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS prefs TEXT NOT NULL DEFAULT '{}';
 """
 
@@ -289,12 +290,12 @@ class Database:
 
     # -------------------------------------------------------------- results
     async def save_game(self, room_code: str, mode: str, teams: bool, winner_team: int | None,
-                        rules: dict, started_at: datetime, players: list[dict]) -> int:
+                        rules: dict, started_at: datetime, players: list[dict], kind: str = "ludo") -> int:
         async with self.pool.acquire() as con, con.transaction():
             game_id = await con.fetchval(
-                """INSERT INTO games (room_code, mode, teams, player_count, winner_team, rules, started_at)
-                   VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id""",
-                room_code, mode, teams, len(players), winner_team, json.dumps(rules), started_at)
+                """INSERT INTO games (room_code, mode, teams, player_count, winner_team, rules, started_at, kind)
+                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id""",
+                room_code, mode, teams, len(players), winner_team, json.dumps(rules), started_at, kind)
             await con.executemany(
                 """INSERT INTO game_players (game_id, color, user_id, name, is_bot, rank, team, won,
                                              tokens_home, captures, left_game)
@@ -303,20 +304,21 @@ class Database:
                   p["won"], p["tokens_home"], p["captures"], p.get("left", False)) for p in players])
         return game_id
 
-    async def stats(self, user_id: int) -> dict:
+    async def stats(self, user_id: int, kind: str | None = None) -> dict:
         row = await self.pool.fetchrow(
             """SELECT count(*) AS played, count(*) FILTER (WHERE won) AS wins,
                       coalesce(sum(captures), 0) AS captures,
                       count(*) FILTER (WHERE g.mode IN ('online', 'quick')) AS online_played,
                       count(*) FILTER (WHERE won AND g.mode IN ('online', 'quick')) AS online_wins
-               FROM game_players gp JOIN games g ON g.id = gp.game_id WHERE gp.user_id = $1""", user_id)
+               FROM game_players gp JOIN games g ON g.id = gp.game_id WHERE gp.user_id = $1 AND ($2::text IS NULL OR g.kind = $2)""", user_id, kind)
         return {k: int(v) for k, v in dict(row).items()}
 
-    async def history(self, user_id: int, limit: int = 20) -> list[dict]:
+    async def history(self, user_id: int, limit: int = 20, kind: str | None = None) -> list[dict]:
         games = await self.pool.fetch(
-            """SELECT g.id, g.mode, g.teams, g.winner_team, g.finished_at, gp.won, gp.rank, gp.color, gp.left_game
+            """SELECT g.id, g.kind, g.mode, g.teams, g.winner_team, g.finished_at, gp.won, gp.rank, gp.color, gp.left_game
                FROM game_players gp JOIN games g ON g.id = gp.game_id
-               WHERE gp.user_id = $1 ORDER BY g.finished_at DESC LIMIT $2""", user_id, limit)
+               WHERE gp.user_id = $1 AND ($3::text IS NULL OR g.kind = $3)
+               ORDER BY g.finished_at DESC LIMIT $2""", user_id, limit, kind)
         if not games:
             return []
         players = await self.pool.fetch(
@@ -325,14 +327,15 @@ class Database:
         by_game: dict[int, list] = {}
         for p in players:
             by_game.setdefault(p["game_id"], []).append({k: p[k] for k in p.keys() if k != "game_id"})
-        return [{"id": g["id"], "mode": g["mode"], "teams": g["teams"], "winner_team": g["winner_team"],
+        return [{"id": g["id"], "kind": g["kind"], "mode": g["mode"], "teams": g["teams"], "winner_team": g["winner_team"],
                  "finished_at": g["finished_at"].isoformat(), "won": g["won"], "rank": g["rank"],
                  "color": g["color"], "left": g["left_game"], "players": by_game.get(g["id"], [])} for g in games]
 
-    async def leaderboard(self, limit: int = 10) -> list[dict]:
+    async def leaderboard(self, limit: int = 10, kind: str | None = None) -> list[dict]:
         rows = await self.pool.fetch(
             """SELECT u.username, count(*) FILTER (WHERE gp.won) AS wins, count(*) AS played
-               FROM game_players gp JOIN users u ON u.id = gp.user_id
+               FROM game_players gp JOIN users u ON u.id = gp.user_id JOIN games g ON g.id = gp.game_id
+               WHERE $2::text IS NULL OR g.kind = $2
                GROUP BY u.username HAVING count(*) > 0
-               ORDER BY wins DESC, played ASC LIMIT $1""", limit)
+               ORDER BY wins DESC, played ASC LIMIT $1""", limit, kind)
         return [{"username": r["username"], "wins": r["wins"], "played": r["played"]} for r in rows]

@@ -20,7 +20,7 @@ BASE = -1
 START_SQUARES = frozenset(START.values())
 STAR_SQUARES = frozenset((s + 8) % TRACK_LEN for s in START.values())
 TEAM_OF = {"red": 0, "yellow": 0, "green": 1, "blue": 1}   # opposite corners
-SEATS_BY_COUNT = {2: ("red", "yellow"), 3: ("red", "green", "yellow"), 4: COLORS}
+SEATS_BY_COUNT = {1: ("red",), 2: ("red", "yellow"), 3: ("red", "green", "yellow"), 4: COLORS}
 
 
 class GameError(Exception):
@@ -68,6 +68,7 @@ class Player:
     tokens: list[int] = field(default_factory=lambda: [BASE] * 4)
     rank: int | None = None
     left: bool = False             # quit / forfeited this game
+    score: int = 0                 # carrom points, or the square in snakes & ladders
 
     @property
     def done(self) -> bool:
@@ -84,6 +85,7 @@ class Player:
         self.timeouts = 0
         self.away = False
         self.left = False
+        self.score = 0
 
 
 class Game:

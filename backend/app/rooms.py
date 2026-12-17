@@ -1,4 +1,4 @@
-﻿"""Rooms, seats, sessions, presence, invites, voice signalling, turn timers and bots (in-memory)."""
+"""Rooms, seats, sessions, presence, invites, voice signalling, turn timers and bots (in-memory)."""
 from __future__ import annotations
 
 import asyncio
@@ -13,16 +13,21 @@ from typing import Any
 from fastapi import WebSocket
 
 from . import bot
+from . import carrom, snakes
+from .carrom import CarromGame, choose_shot
 from .ice import IceService
 from .style import REACT_COOLDOWN, REACTIONS, clean_prefs
 from .game import COLORS, HOME, SEATS_BY_COUNT, TEAM_OF, Game, GameError, Player, Rules
+from .snakes import SnakesGame
 
 log = logging.getLogger("ludo.rooms")
 
 QUICK_FILL_SECONDS = 15          # quick match fills empty seats with bots after this
 ROOM_IDLE_SECONDS = 600          # rooms with nobody connected are dropped after this
 DISCONNECT_FORFEIT_SECONDS = 60  # a player gone this long during a game forfeits it
-MODES = ("online", "quick", "bots", "local")
+KINDS = {"ludo": Game, "carrom": CarromGame, "snakes": SnakesGame}
+TEAM_KINDS = ("ludo", "carrom")
+MODES = ("online", "quick", "bots", "local", "practice")
 BOT_NAMES = ["Ava", "Kai", "Zoe", "Leo", "Mia", "Raj", "Ivy", "Max", "Noor", "Sam"]
 PUBLIC_ACTIONS = {"ping", "auth"}
 CHAT_MAX_LEN = 200           # characters per group-chat message
@@ -54,18 +59,38 @@ def clean_name(name: Any, fallback: str = "Player") -> str:
     return text or fallback
 
 
+def _kind(msg: dict) -> str:
+    """Which game; clients from before there was a choice mean Ludo."""
+    return msg["kind"] if isinstance(msg.get("kind"), str) and msg["kind"] in KINDS else "ludo"
+
+
+def _board(data) -> dict | None:
+    """A custom Snakes & Ladders board sent with "create"; None is the classic board."""
+    if not isinstance(data, dict):
+        return None
+    name = " ".join(str(data.get("name") or "").split())[:40] or "Custom board"
+    code = data.get("code") if isinstance(data.get("code"), str) else None
+    return {"name": name, "code": code, "data": snakes.check_board(data.get("data"))}
+
+
 class Room:
     BOT_ROLL_DELAY = 0.7         # seconds a bot / auto-player waits before rolling
     BOT_MOVE_DELAY = 0.6         # ...and before moving
+    BOT_AIM_DELAY = 1.1          # ...and before a carrom shot
 
     def __init__(self, manager: "Manager", code: str, mode: str, capacity: int,
-                 teams: bool, rules: Rules, public: bool = False):
+                 teams: bool, rules: Rules, public: bool = False, kind: str = "ludo",
+                 config: dict | None = None, board: dict | None = None):
+        self.kind = kind
+        self.config = config                   # the game's own rules (carrom, snakes)
+        self.board = board                     # {"name", "code", "data"} of a custom snakes board
+        self.ready: set[str] = set()           # sessions that pressed "ready" in the lobby
         self.manager = manager
         self.code = code
         self.mode = mode
         self.public = public
         self.capacity = capacity
-        self.teams = teams and capacity == 4
+        self.teams = teams and capacity == 4 and kind in TEAM_KINDS
         self.rules = rules
         self.colors = list(SEATS_BY_COUNT[capacity])
         self.seats: dict[str, Player | None] = {c: None for c in self.colors}
@@ -129,7 +154,7 @@ class Room:
     # ---------------------------------------------------------------- lifecycle
     def start(self) -> None:
         players = [p for p in self.seats.values() if p]
-        if len(players) < 2:
+        if len(players) < 2 and self.mode != "practice":
             raise GameError("Need at least 2 players")
         if self.teams and len(players) != 4:
             raise GameError("Teams need all 4 seats filled (add bots)")
@@ -139,7 +164,15 @@ class Room:
             self.seats = {c: self.seats[c] for c in self.colors}
         for p in players:
             p.reset()
-        self.game = Game([self.seats[c] for c in self.colors], self.rules, self.teams)
+        seated = [self.seats[c] for c in self.colors]
+        if self.kind == "carrom":
+            self.game = CarromGame(seated, self.rules, self.teams, config=self.config)
+        elif self.kind == "snakes":
+            self.game = SnakesGame(seated, self.rules, config=self.config, board=self.board and self.board["data"])
+            if self.board and self.board.get("code") and self.manager.db:
+                asyncio.create_task(self.manager.count_play(self.board["code"]))
+        else:
+            self.game = Game(seated, self.rules, self.teams)
         self.started_at = datetime.now(timezone.utc)
         self.saved = False
         self.autostart_at = None
@@ -180,7 +213,7 @@ class Room:
                 "color": c, "user_id": None if self.mode == "local" else p.user_id,
                 "name": p.name, "is_bot": p.is_bot, "rank": p.rank,
                 "team": TEAM_OF[c] if self.teams else None, "won": bool(won),
-                "tokens_home": sum(t == HOME for t in p.tokens), "captures": g.captures.get(c, 0),
+                "tokens_home": sum(t == HOME for t in p.tokens), "captures": g.captures.get(c, 0) if self.kind == "ludo" else 0,
                 "left": p.left,
             })
         return rows
@@ -188,7 +221,11 @@ class Room:
     # ------------------------------------------------------------- game turns
     def apply_roll(self) -> None:
         self.game.roll()
-        self.anim_delay = 0.75
+        self.anim_delay = 0.75 if self.kind == "ludo" else self.game.anim_seconds()
+
+    def apply_shot(self, *shot) -> None:
+        self.game.shoot(*shot)
+        self.anim_delay = self.game.anim_seconds()
 
     def apply_move(self, idx: int) -> None:
         last = self.game.move(idx)
@@ -202,7 +239,7 @@ class Room:
             self.task = None
         g = self.game
         self.deadline = None
-        if not g or g.over:
+        if not g or g.over or self.mode == "practice":
             return
         player = g.players[g.current]
         auto = player.is_bot or player.away or player.left
@@ -210,6 +247,9 @@ class Room:
         timeout = False
         if g.phase == "roll":
             delay = anim + (self.BOT_ROLL_DELAY if auto else self.rules.turn_seconds)
+            timeout = not auto
+        elif g.phase == "aim":
+            delay = anim + (self.BOT_AIM_DELAY if auto else self.rules.turn_seconds)
             timeout = not auto
         else:
             moves = g.legal_moves()
@@ -243,6 +283,14 @@ class Room:
         try:
             if g.phase == "roll":
                 self.apply_roll()
+            elif g.phase == "aim" and timeout:
+                g.pass_turn()                    # too slow: the turn is lost
+                self.anim_delay = g.anim_seconds()
+            elif g.phase == "aim":
+                shot = await asyncio.to_thread(choose_shot, g)
+                if self.game is not g or g.over or g.version != version:
+                    return                       # someone left while the computer was thinking
+                self.apply_shot(*shot)
             else:
                 self.apply_move(bot.choose_move(g))
         except Exception:                        # never let a timer kill the room
@@ -284,9 +332,9 @@ class Room:
                 continue
             players.append({
                 "color": c, "name": p.name, "bot": p.is_bot, "registered": p.user_id is not None,
-                "left": p.left,
+                "left": p.left, "ready": p.is_bot or p.session in self.ready,
                 "connected": p.connected or p.is_bot, "away": p.away,
-                "tokens": p.tokens, "rank": p.rank,
+                "tokens": p.tokens, "rank": p.rank, "score": p.score,
                 "team": TEAM_OF[c] if self.teams else None,
                 "home": sum(t == HOME for t in p.tokens),
                 "dice": "classic" if p.is_bot else self.skins.get(p.session, "classic"),
@@ -294,11 +342,14 @@ class Room:
         return {
             "type": "state",
             "code": self.code,
+            "kind": self.kind,
             "mode": self.mode,
             "status": self.status,
             "capacity": self.capacity,
             "teams": self.teams,
             "rules": self.rules.to_dict(),
+            "config": self.config,
+            "board": self.board and {**self.board, "data": self.board["data"] if not g else None},
             "host": session is not None and session == self.host,
             "you": self.controls(session),
             "players": players,
@@ -351,17 +402,23 @@ class Manager:
             log.exception("presence notify failed")
 
     async def save_result(self, room: Room) -> None:
-        if not self.db or room.mode == "local":
+        if not self.db or room.mode in ("local", "practice"):
             return
         g = room.game
         try:
             await self.db.save_game(room.code, room.mode, room.teams, g.winner_team,
-                                    room.rules.to_dict(), room.started_at, room.result_rows())
+                                    room.rules.to_dict(), room.started_at, room.result_rows(), room.kind)
             for row in room.result_rows():
                 if row["user_id"]:
                     await self.notify_user(row["user_id"], {"type": "stats_changed"})
         except Exception:
             log.exception("could not save result for room %s", room.code)
+
+    async def count_play(self, code: str) -> None:
+        try:
+            await self.db.board_played(code)
+        except Exception:
+            log.exception("could not count a play of board %s", code)
 
     # ------------------------------------------------------------------ rooms
     def new_code(self) -> str:
@@ -372,8 +429,9 @@ class Manager:
                 return code
 
     def create_room(self, mode: str, capacity: int, teams: bool, rules: Rules,
-                    public: bool = False) -> Room:
-        room = Room(self, self.new_code(), mode, capacity, teams, rules, public)
+                    public: bool = False, kind: str = "ludo",
+                    config: dict | None = None, board: dict | None = None) -> Room:
+        room = Room(self, self.new_code(), mode, capacity, teams, rules, public, kind, config, board)
         self.rooms[room.code] = room
         return room
 
@@ -454,7 +512,17 @@ class Manager:
         capacity = capacity if capacity in (2, 3, 4) else 4
         teams = bool(msg.get("teams")) and capacity == 4
         rules = Rules.from_dict(msg.get("rules"))
-        room = self.create_room(mode, capacity, teams, rules)
+        kind = _kind(msg)
+        if mode == "practice":
+            if kind != "carrom":
+                raise GameError("Practice is for carrom")
+            capacity, teams = 1, False
+        config, board = msg.get("config"), None
+        if kind == "carrom":
+            config = carrom.clean_config(config, capacity, teams)
+        elif kind == "snakes":
+            config, board = snakes.clean_config(config), _board(msg.get("board"))
+        room = self.create_room(mode, capacity, teams, rules, kind=kind, config=config if kind != "ludo" else None, board=board)
         session = secrets.token_urlsafe(16)
         room.host = session
         if mode == "local":
@@ -470,7 +538,7 @@ class Manager:
                 while room.free_seats():
                     room.add_bot()
         await self.attach(conn, room, session)
-        if mode in ("bots", "local"):
+        if mode in ("bots", "local", "practice"):
             room.start()
             await room.update()
         else:
@@ -494,11 +562,12 @@ class Manager:
         await self._after_join(room)
 
     async def on_quick(self, conn: Connection, msg: dict) -> None:
+        kind = _kind(msg)
         room = next((r for r in self.rooms.values()
-                     if r.mode == "quick" and r.status == "lobby" and r.free_seats()
+                     if r.mode == "quick" and r.kind == kind and r.status == "lobby" and r.free_seats()
                      and not r.session_of_user(conn.user["id"])), None)
         if room is None:
-            room = self.create_room("quick", 4, False, Rules(), public=True)
+            room = self.create_room("quick", 4, False, Rules(), public=True, kind=kind)
             room.autostart_at = time.time() + QUICK_FILL_SECONDS
             room.fill_task = asyncio.create_task(self._quick_fill(room))
         session = secrets.token_urlsafe(16)
@@ -619,6 +688,37 @@ class Manager:
         room.apply_move(idx)
         await room.update()
 
+    async def on_shoot(self, conn: Connection, msg: dict) -> None:
+        room, g, _ = self._my_turn(conn)
+        if room.kind != "carrom":
+            raise GameError("This game has no striker")
+        room.apply_shot(msg.get("pos"), msg.get("dx"), msg.get("dy"), msg.get("power"))
+        await room.update()
+
+    async def on_arrange(self, conn: Connection, msg: dict) -> None:
+        """Practice: pick a layout, or send your own coin positions."""
+        room, g, _ = self._my_turn(conn)
+        if room.mode != "practice":
+            raise GameError("You can only move coins in practice")
+        g.arrange(msg.get("layout") if isinstance(msg.get("layout"), str) else None, msg.get("coins"))
+        await room.update()
+
+    async def on_seat(self, conn: Connection, msg: dict) -> None:
+        """Move to a free seat in the lobby: that is how teams and playing order are picked."""
+        room = self.require_room(conn)
+        color, mine = msg.get("color"), room.controls(conn.session)
+        if room.status != "lobby" or not mine or color not in room.seats or room.seats[color]:
+            raise GameError("That seat is taken")
+        player, room.seats[mine[0]] = room.seats[mine[0]], None
+        player.color = color
+        room.seats[color] = player
+        await room.broadcast()
+
+    async def on_ready(self, conn: Connection, msg: dict) -> None:
+        room = self.require_room(conn)
+        (room.ready.add if msg.get("on", True) else room.ready.discard)(conn.session)
+        await room.broadcast()
+
     def _speaker(self, conn: Connection) -> tuple[Room, str] | None:
         """Room + seat colour a reaction/chat line comes from, or None if muted by the cooldown."""
         room = self.require_room(conn)
@@ -689,7 +789,7 @@ class Manager:
             raise GameError(f"{friend['username']} is offline")
         await self.notify_user(friend["id"], {
             "type": "invite", "from": conn.user["username"], "code": room.code,
-            "players": room.capacity, "teams": room.teams,
+            "players": room.capacity, "teams": room.teams, "kind": room.kind,
         })
         await conn.send({"type": "info", "message": f"Invite sent to {friend['username']}"})
 

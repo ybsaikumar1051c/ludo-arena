@@ -144,10 +144,10 @@ async def ice(user: dict = Depends(current_user), manager=Depends(get_manager)) 
 
 
 @router.get("/history")
-async def history(user: dict = Depends(current_user), db: Database = Depends(get_db)) -> dict:
-    return {"stats": await db.stats(user["id"]), "games": await db.history(user["id"])}
+async def history(kind: str | None = None, user: dict = Depends(current_user), db: Database = Depends(get_db)) -> dict:
+    return {"stats": await db.stats(user["id"], kind), "games": await db.history(user["id"], kind=kind)}
 
 
 @router.get("/leaderboard")
-async def leaderboard(user: dict = Depends(current_user), db: Database = Depends(get_db)) -> list:
-    return await db.leaderboard()
+async def leaderboard(kind: str | None = None, user: dict = Depends(current_user), db: Database = Depends(get_db)) -> list:
+    return await db.leaderboard(kind=kind)

@@ -1,0 +1,396 @@
+"""Snakes & Ladders: boards (checked, random, scored for difficulty) and the rules.
+
+A board is plain data, so the classic board and anything a player draws run on the same engine:
+{w, h, numbering, corner, theme, snakes: [{from, to, color, style}], ladders: [...]}.
+A player's `score` is their square: 0 = not on the board yet, w*h = finished.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import random
+import time
+
+from .game import GameError
+from .turngame import TurnGame
+
+MIN_SIDE, MAX_SIDE = 5, 15
+THEMES = ("classic", "cartoon", "jungle", "fantasy", "space", "underwater", "kids", "modern", "festival", "candy")
+NUMBERINGS = ("zigzag", "straight")
+CORNERS = ("bl", "br", "tl", "tr")                  # where square 1 is
+SNAKE_STYLES = ("stripes", "dots", "diamonds", "plain")
+LADDER_STYLES = ("wood", "metal", "rope", "neon")
+COLOURS = ("#16a34a", "#dc2626", "#2563eb", "#9333ea", "#ea580c", "#0d9488", "#db2777", "#ca8a04")
+
+
+def _links(pairs: dict[int, int], styles: tuple) -> list[dict]:
+    return [{"from": a, "to": b, "color": COLOURS[i % len(COLOURS)], "style": styles[i % len(styles)]}
+            for i, (a, b) in enumerate(pairs.items())]
+
+
+CLASSIC = {
+    "w": 10, "h": 10, "numbering": "zigzag", "corner": "bl", "theme": "classic",
+    "snakes": _links({27: 5, 40: 3, 43: 18, 54: 31, 66: 45, 76: 58, 89: 53, 99: 41}, SNAKE_STYLES),
+    "ladders": _links({4: 25, 13: 46, 33: 49, 42: 63, 50: 69, 62: 81, 74: 92}, LADDER_STYLES[:1]),
+}
+
+
+# ------------------------------------------------------------------ boards
+def _int(value, low: int, high: int, what: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or int(value) != value \
+            or not low <= value <= high:
+        raise GameError(f"{what} must be a number from {low} to {high}")
+    return int(value)
+
+
+def _pick(value, allowed: tuple):
+    return value if isinstance(value, str) and value in allowed else allowed[0]
+
+
+def _colour(value, i: int) -> str:
+    ok = isinstance(value, str) and len(value) == 7 and value[0] == "#" and all(c in "0123456789abcdefABCDEF" for c in value[1:])
+    return value.lower() if ok else COLOURS[i % len(COLOURS)]
+
+
+def check_board(data) -> dict:
+    """A clean copy of the board, or a GameError that says what to fix."""
+    if not isinstance(data, dict):
+        raise GameError("Bad board")
+    w, h = _int(data.get("w"), MIN_SIDE, MAX_SIDE, "Width"), _int(data.get("h"), MIN_SIDE, MAX_SIDE, "Height")
+    goal = w * h
+    out = {"w": w, "h": h, "numbering": _pick(data.get("numbering"), NUMBERINGS),
+           "corner": _pick(data.get("corner"), CORNERS), "theme": _pick(data.get("theme"), THEMES)}
+    starts: set[int] = set()
+    for key, styles, what in (("snakes", SNAKE_STYLES, "Snake"), ("ladders", LADDER_STYLES, "Ladder")):
+        items = data.get(key) or []
+        if not isinstance(items, list) or len(items) > goal // 5:
+            raise GameError(f"Too many {key}: this board fits {goal // 5}")
+        out[key] = []
+        for i, it in enumerate(items):
+            if not isinstance(it, dict):
+                raise GameError("Bad board")
+            a = _int(it.get("from"), 1, goal, f"{what} {i + 1} start")
+            b = _int(it.get("to"), 1, goal, f"{what} {i + 1} end")
+            if key == "snakes" and a <= b:
+                raise GameError(f"Snake {i + 1}: the head must be above the tail")
+            if key == "ladders" and a >= b:
+                raise GameError(f"Ladder {i + 1}: the top must be above the bottom")
+            if a == goal:
+                raise GameError("The finish square can't have a snake on it")
+            if a in starts:
+                raise GameError(f"Two snakes or ladders start on square {a}")
+            starts.add(a)
+            out[key].append({"from": a, "to": b, "color": _colour(it.get("color"), i), "style": _pick(it.get("style"), styles)})
+    for it in out["snakes"] + out["ladders"]:
+        if it["to"] in starts:
+            raise GameError(f"Square {it['to']} ends one snake or ladder and starts another")
+    if not _winnable(out):
+        raise GameError("Players could get stuck on this board. Remove some snakes near each other.")
+    return out
+
+
+def _winnable(board: dict) -> bool:
+    """From every square a player can get to, the finish is still reachable with one ordinary dice."""
+    goal = board["w"] * board["h"]
+    jump = {it["from"]: it["to"] for it in board["snakes"] + board["ladders"]}
+    nexts, seen, todo = {}, {0}, [0]
+    while todo:
+        at = todo.pop()
+        nexts[at] = {jump.get(at + d, at + d) for d in range(1, 7) if at + d <= goal}
+        for n in nexts[at] - seen:
+            seen.add(n)
+            todo.append(n)
+    ok, grew = {goal}, True
+    while grew:
+        more = {a for a, ns in nexts.items() if a not in ok and ns & ok}
+        ok |= more
+        grew = bool(more)
+    return seen <= ok
+
+
+def board_id(board: dict) -> str:
+    """The same arrangement always has the same id."""
+    core = [board["w"], board["h"], board["numbering"], board["corner"],
+            sorted((i["from"], i["to"]) for i in board["snakes"] + board["ladders"])]
+    return hashlib.sha256(json.dumps(core).encode()).hexdigest()[:10].upper()
+
+
+def difficulty(board: dict) -> dict:
+    """How many rolls one player needs on average, compared with the same board without snakes or ladders."""
+    goal = board["w"] * board["h"]
+    jump = {it["from"]: it["to"] for it in board["snakes"] + board["ladders"]}
+    rng = random.Random(7)
+    total = 0
+    for _ in range(150):
+        at = rolls = 0
+        while at != goal and rolls < 600:
+            d = rng.randint(1, 6)
+            rolls += 1
+            if at + d <= goal:
+                at = jump.get(at + d, at + d)
+        total += rolls
+    rolls = total / 150
+    ratio = rolls / (goal / 3.5 + 5)
+    label = "easy" if ratio < 0.85 else "medium" if ratio < 1.35 else "hard" if ratio < 2.2 else "very hard"
+    return {"rolls": round(rolls), "label": label}
+
+
+def cell(board: dict, n: int) -> tuple[int, int]:
+    """Square number -> (column, row), row 0 at the top."""
+    w, h = board["w"], board["h"]
+    up, along = divmod(n - 1, w)
+    if board["numbering"] == "zigzag" and up % 2:
+        along = w - 1 - along
+    return (along if board["corner"][1] == "l" else w - 1 - along), (h - 1 - up if board["corner"][0] == "b" else up)
+
+
+def _cross(p, q, r, s) -> bool:
+    def turn(a, b, c):
+        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    return turn(p, q, r) * turn(p, q, s) < 0 and turn(r, s, p) * turn(r, s, q) < 0
+
+
+LENGTHS = {"short": (0.08, 0.28), "medium": (0.25, 0.5), "long": (0.45, 0.85), "mixed": None, "random": (0.02, 0.95)}
+LEVELS = ("balanced", "easy", "hard", "very hard", "random")
+GRADES = ("easy", "medium", "hard", "very hard")
+LEVEL_GRADE = {"balanced": "medium", "easy": "easy", "hard": "hard", "very hard": "very hard"}
+
+
+def random_board(options: dict | None = None) -> dict:
+    """A new valid board. The same options and seed always give the same one; `keep` holds locked pieces."""
+    o = options if isinstance(options, dict) else {}
+    w = _int(o.get("w", 10), MIN_SIDE, MAX_SIDE, "Width")
+    h = _int(o.get("h", 10), MIN_SIDE, MAX_SIDE, "Height")
+    goal = w * h
+    most = goal // 5
+    want = {k: _int(o.get(k, 8), 0, most, k.capitalize()) for k in ("snakes", "ladders")}
+    level = _pick(o.get("level"), LEVELS)
+    no_cross = bool(o.get("no_cross", False))
+    seed = o.get("seed")
+    if isinstance(seed, bool) or not isinstance(seed, (int, str)) or str(seed).strip() == "":
+        seed = random.SystemRandom().randrange(10 ** 9)
+    seed = str(seed).strip()[:40]
+    look = {k: o.get(k) for k in ("numbering", "corner", "theme")}
+    keep = o.get("keep") if isinstance(o.get("keep"), dict) else {}
+    base = check_board({"w": w, "h": h, **look, "snakes": keep.get("snakes"), "ladders": keep.get("ladders")})
+    rng = random.Random(f"{seed}|{w}x{h}|{want}|{level}|{o.get('snake_len')}|{o.get('ladder_len')}|{no_cross}")
+
+    def span(kind: str) -> tuple[float, float]:
+        name = _pick(o.get(f"{kind}_len"), ("mixed", *LENGTHS))
+        if name == "mixed":
+            name = rng.choice(("short", "medium", "long"))
+            if level in ("easy", "hard", "very hard"):     # helpful pieces get long, the others short
+                good = (kind == "ladder") == (level == "easy")
+                name = rng.choice(("medium", "long") if good else ("short", "short", "medium"))
+        return LENGTHS[name]
+
+    best = None
+    for attempt in range(60):
+        board = json.loads(json.dumps(base))
+        starts = {i["from"] for i in board["snakes"] + board["ladders"]}
+        ends = {i["to"] for i in board["snakes"] + board["ladders"]}
+        lines = [(cell(board, i["from"]), cell(board, i["to"])) for i in board["snakes"] + board["ladders"]]
+        order = ["snakes"] * max(0, want["snakes"] - len(board["snakes"])) \
+            + ["ladders"] * max(0, want["ladders"] - len(board["ladders"]))
+        rng.shuffle(order)
+        missed = 0
+        for key in order:
+            snake = key == "snakes"
+            for _ in range(80):
+                low, high = span("snake" if snake else "ladder")
+                size = max(1, round(goal * rng.uniform(low, high)))
+                if snake and level in ("hard", "very hard"):
+                    top = round(goal - 1 - (goal * 0.75) * rng.random() ** 1.6)      # more of them near the finish
+                else:
+                    top = rng.randint(3, goal - 1)
+                bottom = top - size
+                a, b = (top, bottom) if snake else (bottom, top)
+                if bottom < (1 if snake else 2) or (top - 1) // w == (bottom - 1) // w:
+                    continue
+                if {a, b} & starts or a in ends or b in ends:
+                    continue
+                line = (cell(board, a), cell(board, b))
+                if no_cross and any(_cross(*line, *other) for other in lines):
+                    continue
+                starts.add(a)
+                ends.add(b)
+                lines.append(line)
+                i = len(board[key])
+                styles = SNAKE_STYLES if snake else LADDER_STYLES
+                board[key].append({"from": a, "to": b, "color": COLOURS[(i + attempt) % len(COLOURS)],
+                                   "style": styles[i % len(styles)] if snake else styles[0]})
+                break
+            else:
+                missed += 1
+        if not _winnable(board):
+            continue
+        off = missed * 10 + (0 if level == "random" or attempt > 24 else
+                             abs(GRADES.index(difficulty(board)["label"]) - GRADES.index(LEVEL_GRADE[level])))
+        if best is None or off < best[0]:
+            best = (off, board, missed)
+        if not off or attempt > 24 and not missed:
+            break
+    if best is None:
+        raise GameError("Couldn't build a board like that. Try fewer snakes.")
+    return {**best[1], "seed": seed, "missed": best[2]}
+
+
+# ------------------------------------------------------------------ rules
+CHOICES = {
+    "finish": ("exact", "pass", "bounce"),
+    "extra": ("max", "none"),                       # another roll after the dice's highest number (or a double)
+    "snake": ("normal", "skip"),                    # skip = also miss the next turn
+    "ladder": ("normal", "extra"),
+    "win": ("places", "first"),                     # play on for every place, or stop at the first finisher
+}
+NUMBERS = {"dice": (1, 1, 2), "sides": (6, 4, 12), "minutes": (0, 0, 60), "best_of": (1, 1, 5)}
+
+
+def clean_config(data: dict | None) -> dict:
+    data = data if isinstance(data, dict) else {}
+    cfg = {k: _pick(data.get(k), allowed) for k, allowed in CHOICES.items()}
+    for k, (default, low, high) in NUMBERS.items():
+        try:
+            cfg[k] = max(low, min(high, int(data.get(k, default))))
+        except (TypeError, ValueError, OverflowError):
+            cfg[k] = default
+    if cfg["sides"] != 6 and cfg["sides"] < 6:
+        cfg["sides"] = 4
+    cfg["best_of"] |= 1                             # odd, so someone always wins
+    cfg["three_cancel"] = bool(data.get("three_cancel", True))
+    return cfg
+
+
+class SnakesGame(TurnGame):
+    def __init__(self, players, rules=None, teams=False, rng=None, config: dict | None = None, board: dict | None = None):
+        super().__init__(players, rules, False, rng)
+        self.config = clean_config(config)
+        self.board = check_board(board or CLASSIC)
+        self.goal = self.board["w"] * self.board["h"]
+        self.snakes = {i["from"]: i["to"] for i in self.board["snakes"]}
+        self.ladders = {i["from"]: i["to"] for i in self.board["ladders"]}
+        self.dice: int | None = None
+        self.faces: list[int] = []
+        self.run_of_sixes = 0
+        self.skip: set[str] = set()
+        self.wins = {c: 0 for c in self.order}
+        self.round = 1
+        self.finished: list[str] = []               # this round's finishers
+        self.ends_at = time.time() + self.config["minutes"] * 60 if self.config["minutes"] else None
+
+    def out(self, color: str) -> bool:
+        return super().out(color) or color in self.finished
+
+    def dice_count(self, at: int) -> int:
+        """Two dice can't make 1, so close to an exact finish you roll only one."""
+        close = self.config["finish"] == "exact" and self.goal - at <= self.config["sides"]
+        return 1 if close else self.config["dice"]
+
+    def roll(self, value: int | None = None) -> int:
+        """Rolls and moves: there is never a choice to make."""
+        if self.phase != "roll":
+            raise GameError("You can't roll now")
+        cfg, c = self.config, self.current
+        player = self.players[c]
+        start, sides = player.score, cfg["sides"]
+        faces = [self.rng.randint(1, sides) for _ in range(self.dice_count(start))]
+        if value and 1 <= value <= sides * len(faces):
+            faces = [value] if len(faces) == 1 else [value // 2, value - value // 2]
+        d = sum(faces)
+        self.dice, self.faces = d, faces
+        self.version += 1
+        special = faces == [sides] if len(faces) == 1 else faces[0] == faces[1]
+        self.run_of_sixes = self.run_of_sixes + 1 if special else 0
+        last = self.last = {"type": "step", "color": c, "dice": d, "faces": faces, "from": start, "land": start,
+                            "to": start, "via": None}
+        again = special and cfg["extra"] == "max"
+        if again and cfg["three_cancel"] and self.run_of_sixes >= 3:
+            last["cancelled"] = True
+            again = False
+        else:
+            land = start + d
+            if land > self.goal:
+                if cfg["finish"] == "pass":
+                    land = self.goal
+                elif cfg["finish"] == "bounce":
+                    land = self.goal - (land - self.goal)
+                    last["bounce"] = True
+                else:                               # needs the exact number
+                    last["stuck"] = True
+                    land = start
+            if "stuck" not in last:
+                to, via = land, None
+                if land in self.ladders:
+                    to, via = self.ladders[land], "ladder"
+                    again = again or cfg["ladder"] == "extra"
+                elif land in self.snakes:
+                    to, via = self.snakes[land], "snake"
+                    if cfg["snake"] == "skip":
+                        self.skip.add(c)
+                        last["skip"], again = True, False
+                player.score = to
+                last.update(land=land, to=to, via=via)
+                if to == self.goal:
+                    last["finished"] = c
+                    self._home(c)
+                    return d
+        if self.ends_at and time.time() >= self.ends_at:
+            self._finish_by_position()
+        elif not again:
+            self._next_turn()
+        return d
+
+    def _home(self, c: str) -> None:
+        self.finished.append(c)
+        playing = [p for p in self.order if not self.out(p)]
+        if self.config["best_of"] > 1:              # a round ends with its first finisher
+            self.wins[c] += 1
+            if self.wins[c] > self.config["best_of"] // 2 or not playing:
+                self._finish_by_position()
+                return
+            self.last["round"] = {"n": self.round, "winner": c, "wins": dict(self.wins)}
+            self.round += 1
+            self.finished = []
+            self.skip.clear()
+            for p in self.players.values():
+                p.score = 0
+            self._next_turn()
+        elif self.config["win"] == "first" or len(playing) <= 1:
+            self._finish_by_position()
+        else:
+            self._next_turn()
+
+    def _finish_by_position(self) -> None:
+        """Everybody's place: round wins, then who finished first, then who is furthest."""
+        def key(c: str):
+            at = self.finished.index(c) if c in self.finished else 99
+            return -self.wins[c], at, -self.players[c].score
+        for c in sorted((c for c in self.order if not self.players[c].left), key=key) + self.forfeited[::-1]:
+            self._rank(c)
+        self.phase = "done"
+
+    def _check_over(self) -> bool:
+        if len([c for c in self.order if not self.out(c)]) > 1:
+            return False
+        self._finish_by_position()
+        return True
+
+    def _next_turn(self) -> None:
+        self.run_of_sixes = 0
+        for _ in range(len(self.order) * 2):
+            super()._next_turn()
+            if self.current not in self.skip:
+                return
+            self.skip.discard(self.current)         # sits this one out
+
+    def anim_seconds(self) -> float:
+        last = self.last or {}
+        if last.get("type") != "step":
+            return 0.5
+        steps = last["dice"] if last["land"] != last["from"] or last.get("bounce") else 0
+        return 0.95 + steps * 0.19 + (1.15 if last["via"] else 0) + (3 if last.get("round") else 0)
+
+    def to_dict(self) -> dict:
+        return {**super().to_dict(), "dice": self.dice, "faces": self.faces, "board": self.board, "config": self.config,
+                "goal": self.goal, "wins": self.wins, "round": self.round, "skip": sorted(self.skip),
+                "ends_at": int(self.ends_at * 1000) if self.ends_at else None}
