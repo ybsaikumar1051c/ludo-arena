@@ -19,6 +19,15 @@ export function CarromPlayer({ g, color }) {
   const side = g.sides.findIndex((s) => s.includes(color));
   const own = g.owners[side];
   const s = g.stats[color];
+  if (g.config.match === "knockout") {
+    const out = g.knocked.includes(color);
+    return (
+      <div className={`cp-score ${out ? "cp-out" : ""}`}>
+        <motion.b key={g.points[side]} initial={{ scale: 1.5 }} animate={{ scale: 1 }}>{out ? "Out" : g.points[side]}</motion.b>
+        <small>{out ? "watching" : <><Coin kind="white" />{g.points[side] === 1 ? "coin" : "coins"}{g.queen_by === color && <span className="pending"> <Coin kind="queen" /></span>}</>}</small>
+      </div>
+    );
+  }
   return (
     <div className="cp-score">
       <motion.b key={g.points[side]} initial={{ scale: 1.5 }} animate={{ scale: 1 }}>{g.points[side]}</motion.b>
@@ -35,9 +44,11 @@ export function CarromPlayer({ g, color }) {
 /** One line under the board: which board, what is left, how it ends. */
 export function CarromBar({ g, offset, onOpen }) {
   const c = g.config;
+  const ko = c.match === "knockout";
   const queen = g.queen_by ? "Queen needs cover" : null;
   return (
     <button type="button" className="match-bar" onClick={onOpen} title="Show the scoreboard">
+      {ko && <span>Round {g.boards.length + 1}{c.max_rounds ? `/${c.max_rounds}` : ""}{g.stake > 0 && `, ${g.stake} each`}</span>}
       {(c.boards > 1 || c.next_board === "carry") && <span>Board {g.boards.length + 1}{c.boards > 1 ? `/${c.boards}` : ""}</span>}
       {c.target > 0 && <span>To {c.target}</span>}
       <span><Coin kind="white" />{count(g.coins, "white")} <Coin kind="black" />{count(g.coins, "black")} {count(g.coins, "queen") > 0 && <Coin kind="queen" />} left</span>
@@ -59,7 +70,7 @@ export function CarromSheet({ st, onClose }) {
         <div className="card-head"><h2>Scoreboard</h2><button className="back" onClick={onClose} aria-label="Close"><Icon name="close" /></button></div>
         <div className="sheet-scroll">
           <table>
-            <thead><tr><th>Player</th><th><Coin kind="white" /></th><th><Coin kind="black" /></th><th>Coins</th><th><Coin kind="queen" /></th><th>Fouls</th><th>Points</th></tr></thead>
+            <thead><tr><th>Player</th><th><Coin kind="white" /></th><th><Coin kind="black" /></th><th>Coins</th><th><Coin kind="queen" /></th><th>Fouls</th><th>{g.config.match === "knockout" ? "Has" : "Points"}</th></tr></thead>
             <tbody>
               {order.flatMap((i, place) => g.sides[i].map((c, k) => (
                 <tr key={c}>
@@ -73,7 +84,7 @@ export function CarromSheet({ st, onClose }) {
           </table>
           {g.boards.length > 0 && (
             <>
-              <h3>Boards played</h3>
+              <h3>{g.config.match === "knockout" ? "Rounds played" : "Boards played"}</h3>
               <table>
                 <thead><tr><th>Board</th>{g.sides.map((_, i) => <th key={i}>{label(i)}</th>)}<th>Left</th></tr></thead>
                 <tbody>{g.boards.map((b) => (
@@ -106,6 +117,16 @@ export function RoundBanner({ title, children }) {
 
 export function BoardResult({ st, board, carry }) {
   const name = (c) => st.players.find((p) => p.color === c)?.name || c;
+  if (st.game.config.match === "knockout") {
+    const had = (i) => board.points[i];
+    return (
+      <RoundBanner title={`Round ${board.n} is over`}>
+        <p className="rb-points">{st.game.sides.map((s, i) => <span key={i}>{s.map(name).join(" & ")} <b>{had(i)}</b></span>)}</p>
+        {board.out?.length > 0 && <p className="rb-out">{board.out.map(name).join(" & ")} {board.out.length > 1 ? "are" : "is"} out of coins</p>}
+        {board.stake > 0 && <p>Next round: everyone puts in {board.stake} {board.stake === 1 ? "coin" : "coins"}</p>}
+      </RoundBanner>
+    );
+  }
   const left = board.left.white + board.left.black + board.left.queen;
   return (
     <RoundBanner title={board.winner.length ? `${board.winner.map(name).join(" & ")} won board ${board.n}` : `Board ${board.n} is a tie`}>

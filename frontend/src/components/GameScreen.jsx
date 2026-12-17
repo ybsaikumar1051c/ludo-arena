@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { lazy, Suspense } from "react";
+import { Fragment, lazy, Suspense } from "react";
 import { COLORS, HEX, QUAD_INDEX } from "../lib/board.js";
 import { sound } from "../lib/sound.js";
 import { Icon, Pawn } from "./Art.jsx";
@@ -218,7 +218,7 @@ function Results({ st, onRematch, onHome }) {
               {byColor[c]?.name}
               {byColor[c]?.left && <small className="left-tag">left</small>}
               {st.teams && <small className={`team t${byColor[c].team}`}>Team {byColor[c].team ? "B" : "A"}</small>}
-              {st.kind === "carrom" && <span className="pts">{byColor[c]?.score} pts</span>}
+              {st.kind === "carrom" && <span className="pts">{byColor[c]?.score} {g.config.match === "knockout" ? "coins" : "pts"}</span>}
               {st.kind === "snakes" && <span className="pts">{g.config.best_of > 1 ? `${g.wins[c]} won` : byColor[c]?.score === g.goal ? "Finished" : `Square ${byColor[c]?.score}`}</span>}
             </motion.li>
           ))}
@@ -279,13 +279,18 @@ export default function GameScreen({ view, send, onLeave, clockOffset, bubbles, 
     if (myTurn) hint = g.phase === "roll" ? "Your turn — roll the dice!" : "Pick a token to move";
     if (st.mode === "local" && myTurn) hint = `${turnName}: ${g.phase === "roll" ? "roll the dice" : "pick a token"}`;
     if (!myTurn) hint = `${turnName} is playing…`;
-    if (kind === "carrom" && myTurn) {
-      // how to shoot is explained right under the board
-      const own = g.config.ownership === "traditional" && g.owners[g.sides.findIndex((x) => x.includes(g.turn))];
-      const what = g.queen_by === g.turn ? "cover the queen!" : own ? `pocket the ${own} coins` : "pocket any coin";
-      hint = g.practice ? "" : `${st.mode === "local" ? turnName : "Your turn"}: ${what}`;
-    }
     if (st.teams && g.mover && g.mover !== g.turn && myTurn) hint = "You're home — moving your partner's tokens!";
+  }
+
+  // carrom says everything in one line right under the board
+  let note = "";
+  if (kind === "carrom" && g && !g.practice && !g.over) {
+    const turnName = st.players.find((p) => p.color === g.turn)?.name;
+    const own = g.config.ownership === "traditional" && g.owners[g.sides.findIndex((x) => x.includes(g.turn))];
+    if (myTurn) {
+      const what = g.queen_by === g.turn ? "cover the queen!" : own ? `pocket the ${own} coins` : "pocket any coin";
+      if (st.mode === "local" || g.queen_by === g.turn) note = `${st.mode === "local" ? turnName : "Your turn"}: ${what}`;
+    } else if (g.knocked?.some((c) => st.you.includes(c))) note = `You are out of coins, keep watching. ${turnName} plays.`;
   }
 
   return (
@@ -304,7 +309,9 @@ export default function GameScreen({ view, send, onLeave, clockOffset, bubbles, 
       </header>
 
       <div className={`table ${kind}-table`}>
-        {!g?.practice && <div className="panel-row top">{panel(1)}{panel(2)}</div>}
+        {kind !== "carrom" ? <div className="panel-row top">{panel(1)}{panel(2)}</div> : !g?.practice && (
+          <div className={`panel-row top all n${st.players.length}`}>{[0, 1, 2, 3].filter((s) => bySlot[s] && !bySlot[s].empty).map((s) => <Fragment key={s}>{panel(s)}</Fragment>)}</div>
+        )}
         <motion.div className={`board-frame ${kind}`} initial={{ scale: 0.8, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 190, damping: 18 }}>
           {kind === "ludo" && (
@@ -314,7 +321,7 @@ export default function GameScreen({ view, send, onLeave, clockOffset, bubbles, 
           <Suspense fallback={<div className="board-wait" style={{ aspectRatio: 1 }} />}>
             {kind === "carrom" && g && (
               <CarromBoard game={g} shot={view.shot} onShotDone={onBoardDone} players={st.players} turn={g.turn}
-                side={st.mode === "local" ? QUAD_INDEX[g.turn] : rotation} canShoot={!!canShoot} sound={sound}
+                side={st.mode === "local" ? QUAD_INDEX[g.turn] : rotation} canShoot={!!canShoot} note={note} sound={sound}
                 onShoot={(s) => send({ type: "shoot", ...s })} practice={g.practice}
                 onArrange={(coins) => send({ type: "arrange", coins })} />
             )}
@@ -331,7 +338,7 @@ export default function GameScreen({ view, send, onLeave, clockOffset, bubbles, 
             )}
           </AnimatePresence>
         </motion.div>
-        {!g?.practice && <div className="panel-row bottom">{panel(0)}{panel(3)}</div>}
+        {kind !== "carrom" && <div className="panel-row bottom">{panel(0)}{panel(3)}</div>}
         {kind === "carrom" && g && !g.practice && <CarromBar g={g} offset={clockOffset} onOpen={() => setSheet(true)} />}
         {kind === "snakes" && g?.ends_at && <div className="match-bar">Time left <Clock endsAt={g.ends_at} offset={clockOffset} /></div>}
         {g?.practice && (
@@ -342,9 +349,9 @@ export default function GameScreen({ view, send, onLeave, clockOffset, bubbles, 
             ))}
           </div>
         )}
-        <motion.div key={hint} className={`hint ${myTurn ? "mine" : ""}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
+        {kind !== "carrom" && <motion.div key={hint} className={`hint ${myTurn ? "mine" : ""}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
           {hint}
-        </motion.div>
+        </motion.div>}
       </div>
 
 

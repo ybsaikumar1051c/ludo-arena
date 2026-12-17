@@ -319,6 +319,9 @@ export default function App() {
       if (st.mode === "local" || st.mode === "bots") {
         title = "Quit this game?";
         text = "The game will end and won't be saved.";
+      } else if (st.game?.knocked?.some((c) => st.you.includes(c))) {
+        title = "Stop watching?";
+        text = "You are already out of this match.";
       } else if (st.teams) {
         title = "Leave and forfeit?";
         text = "Your team will lose this game.";

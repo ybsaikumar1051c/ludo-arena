@@ -84,12 +84,40 @@
 .room-tag > .game-ico { display: inline-block; width: 22px; height: 22px; vertical-align: middle; margin-right: 6px; }
 .card .game-switch { padding: 4px; margin-bottom: 12px; background: var(--s2); } .card .game-switch button { gap: 5px; font-size: 14px; } .card .game-switch .game-ico { width: 24px; height: 24px; }
 .stat-grid.three { grid-template-columns: repeat(3, 1fr); }
-/* carrom needs room for the striker slider under the board */
-.board-frame.carrom { width: min(var(--board), calc(100dvh - 400px)); min-width: min(272px, 100%); }
-@media (orientation: landscape) and (max-height: 560px) {
-  .board-frame.carrom { width: min(var(--board), calc(100dvh - 120px)); min-width: 0; }
+/* carrom: wooden table, everyone's score on top, the rest is board */
+.screen.game:has(.carrom-table)::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; background-color: #a68a66;
+  background-image: radial-gradient(ellipse at 50% 35%, rgba(255,236,205,0.22), rgba(50,28,10,0.42)),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='600'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.006 .22' numOctaves='3' seed='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .25 0 0 0 0 .15 0 0 0 0 .06 1.500 0 0 0 -.48'/%3E%3C/filter%3E%3Crect width='600' height='600' filter='url(%23n)'/%3E%3C/svg%3E");
 }
-@media (min-width: 900px) and (min-height: 561px) { .board-frame.carrom { width: min(var(--board), calc(100dvh - 380px)); } }
+.screen.game:has(.carrom-table) { isolation: isolate; text-shadow: 0 1px 2px rgba(50,25,5,0.7); }
+.screen.game:has(.carrom-table) .topbar .icon { background: radial-gradient(circle at 50% 30%, #ffdf4d, #f3a50f); color: #5a3000; border-radius: 50%; box-shadow: 0 2px 0 #b56d05, 0 0 10px rgba(255,200,60,0.5); text-shadow: none; }
+.carrom-table .panel { background: rgba(50,28,10,0.32); }
+.carrom-table .panel.turn { background: rgba(50,28,10,0.55); }
+.carrom-table .match-bar { background: rgba(50,28,10,0.42); }
+.carrom-table .panel-row.all { gap: 6px; }
+.carrom-table .cp-score b { font-family: inherit; font-weight: 700; }
+.screen.game:has(.carrom-table)::after { display: none; }
+.carrom-table { margin-block: auto; }
+.carrom-table .panel-row.all .panel { max-width: none; flex: 1 1 0; }
+.carrom-table .cp-out { opacity: 0.75; } .carrom-table .cp-out > b { font-size: 16px; }
+.board-frame.carrom { width: min(calc(100vw - 8px), calc(100dvh - 296px), 820px); min-width: min(272px, 100%); margin-inline: calc(50% - 50vw + 4px); }
+@media (min-width: 700px) and (min-height: 561px) { .board-frame.carrom { width: min(calc(100vw - 8px), calc(100dvh - 346px), 820px); } }
+.practice-bar .on, .carrom-table .cb-tools button, .carrom-table .practice-bar button { text-shadow: none; }
+.how-to { margin: 0 0 8px; padding: 10px 12px; border-radius: 12px; background: var(--s2); font-size: 13px; line-height: 1.45; }
+.seg-sides button { padding: 10px 0; font-size: 13px; white-space: nowrap; }
+@media (max-width: 400px) { .seg.seg-sides { display: grid; grid-template-columns: 1fr 1fr; } }
+.rb-out { color: #ff9aa6; font-weight: 600; }
+@media (orientation: portrait), (min-height: 561px) {
+  .carrom-table .panel-row.n3 .panel, .carrom-table .panel-row.n4 .panel { flex-direction: column; gap: 2px; padding: 6px 4px; text-align: center; }
+  .carrom-table .panel-row.n3 .pinfo, .carrom-table .panel-row.n4 .pinfo { width: 100%; text-align: center; flex: none; }
+  .carrom-table .panel-row.n3 .pmeta, .carrom-table .panel-row.n4 .pmeta { justify-content: center; }
+  .carrom-table .panel-row.n3 .pname, .carrom-table .panel-row.n4 .pname { font-size: 13px; }
+  .carrom-table .panel-row.n4 .pname em { display: none; }
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  .board-frame.carrom { width: min(var(--board), calc(100dvh - 104px)); min-width: 0; margin-inline: auto; }
+}
 .practice-bar { max-width: 420px; }
 .game-menu b, .game-menu small { position: relative; z-index: 1; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45); }
 @media (max-height: 780px) and (orientation: portrait) { .game-menu .gm-art { width: 42%; top: -10%; } }

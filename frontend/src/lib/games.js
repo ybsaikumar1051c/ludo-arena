@@ -21,18 +21,20 @@ export function saveConfig(kind, value) {
 // ---------------------------------------------------------------- carrom
 // `set` is what picking the style changes; everything can still be adjusted afterwards.
 export const CARROM_TYPES = [
-  { id: "ffa", title: "Free for all", text: "Pocket any coin, highest score wins", players: [2, 3, 4],
-    set: { ownership: "any", scoring: "coins", fouls: "friendly", queen: "cover", boards: 1, target: 0, next_board: "reset" } },
+  { id: "ffa", title: "Free for all", text: "Pocket any coin, highest score wins", players: [2, 3, 4], teamsOk: true,
+    set: { match: "standard", ownership: "any", scoring: "coins", fouls: "friendly", queen: "cover", boards: 1, target: 0, next_board: "reset" } },
+  { id: "knockout", title: "Knockout", text: "Keep your coins each round. No coins left, you are out", players: [2, 3, 4], teamsOk: true,
+    set: { match: "knockout", ownership: "any", scoring: "coins", fouls: "friendly", queen: "cover", next_board: "reset", boards: 1, target: 0 } },
   { id: "singles", title: "Singles", text: "Black against white, official rules", players: [2],
-    set: { ownership: "traditional", scoring: "board", fouls: "official", queen: "cover", boards: 1, target: 0, next_board: "reset" } },
+    set: { match: "standard", ownership: "traditional", scoring: "board", fouls: "official", queen: "cover", boards: 1, target: 0, next_board: "reset" } },
   { id: "doubles", title: "Doubles", text: "2 vs 2, partners sit opposite", players: [4], teams: true,
-    set: { ownership: "traditional", scoring: "board", fouls: "official", queen: "cover", boards: 1, target: 0, next_board: "reset" } },
+    set: { match: "standard", ownership: "traditional", scoring: "board", fouls: "official", queen: "cover", boards: 1, target: 0, next_board: "reset" } },
   { id: "custom", title: "Custom", text: "Choose who owns which colour", players: [2, 3, 4], teamsOk: true,
-    set: { ownership: "custom", scoring: "coins" } },
+    set: { match: "standard", ownership: "custom", scoring: "coins" } },
 ];
 
 export const CARROM_DEFAULT = {
-  type: "ffa", players: 4, teams: false, ownership: "any", colours: "random", queen: "cover", fouls: "friendly", scoring: "coins",
+  type: "ffa", match: "standard", max_rounds: 0, players: 4, teams: false, ownership: "any", colours: "random", queen: "cover", fouls: "friendly", scoring: "coins",
   next_board: "reset", carry_layout: "keep", tiebreak: "queen", bots: "medium", white_points: 1, black_points: 1, queen_points: 3,
   foul_points: 1, boards: 1, target: 0, minutes: 0, rounds: 5, owners: ["white", "black", "both", "both"],
 };
@@ -50,6 +52,11 @@ export const FOUL_TEXT = {
 
 export function carromSummary(c, teams) {
   if (!c) return [];
+  if (c.match === "knockout") return [
+    `Knockout${teams ? ", 2 vs 2" : ""}`, c.max_rounds ? `${c.max_rounds} rounds at most` : "Until one has all the coins",
+    c.queen === "off" ? "No queen" : c.queen === "cover" ? "Queen needs cover" : "Queen is free",
+    c.fouls === "official" ? "Official fouls" : "Friendly fouls", c.minutes > 0 && `${c.minutes} min`,
+  ].filter(Boolean);
   const own = { any: "Pocket any coin", traditional: "Black vs white", custom: "Custom colours" }[c.ownership];
   const end = [c.boards > 1 && `${c.boards} boards`, c.target > 0 && `first to ${c.target}`, c.minutes > 0 && `${c.minutes} min`].filter(Boolean).join(" or ") || "One board";
   return [

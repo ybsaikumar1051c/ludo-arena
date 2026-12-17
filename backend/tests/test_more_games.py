@@ -49,6 +49,8 @@ def ids(g, kind, n=None):
 
 def total(g):
     """Every coin is in exactly one place."""
+    if g.knockout:                               # coins are held as points between rounds
+        return sum(g.points) + g.pot + len(g.coins) + bool(g.queen_by)
     on_board = [c["id"] for c in g.coins]
     piled = [p["coin"]["id"] for p in g.pile]
     queen = [0] if g.queen_by or g.queen_owner else []
@@ -531,11 +533,11 @@ def test_real_shots_pocket_from_every_side(color):
     """A coin hanging over the far left pocket, and then the striker itself."""
     g = carrom_game(4)
     g.turn_idx = g.order.index(color)
-    x, y = carrom.to_board(70, 70, SIDE[color])
+    x, y = carrom.to_board(110, 110, SIDE[color])
     g.coins = [{"id": 1, "kind": "white", "x": x, "y": y}, {"id": 2, "kind": "black", "x": 500.0, "y": 500.0}]
-    last = g.shoot(0, 80 - 200, 116 - 850, 0.55)
+    last = g.shoot(0, 152 - 200, 152 - 850, 0.55)
     assert last["pocketed"] == [1] and not last["foul"] and g.current == color
-    last = g.shoot(0, 32 - 200, 32 - 850, 0.6)
+    last = g.shoot(0, 53 - 200, 53 - 850, 0.6)
     assert last["foul"] and g.current != color
 
 
@@ -615,6 +617,77 @@ def test_fuzz_no_coin_is_lost_and_every_match_ends(monkeypatch):
             json.dumps(g.to_dict())
         assert g.over, (case, config)
         assert (g.winner_team in (0, 1)) if teams else sorted(g.ranks) == sorted(g.order), (case, config)
+
+
+# --------------------------------------------------------------- knockout
+def knockout(n=2, teams=False, **config):
+    return carrom_game(n, teams, match="knockout", queen="off", **config)
+
+
+def play_round(g, want):
+    """Pocket the whole board so that each side takes want[side] coins."""
+    want, n = list(want), len(g.boards)
+    assert sum(want) == len(g.coins)
+    for _ in range(200):
+        if g.over or len(g.boards) > n:
+            return
+        side = g.side_of[g.current]
+        take = min(want[side], 2 if sum(want) > 2 else 1)
+        want[side] -= take
+        shot(g, *[c["id"] for c in g.coins][:take])
+    raise AssertionError("the round never ended")
+
+
+def test_knockout_everyone_stakes_what_the_lowest_has():
+    g = knockout(3)
+    play_round(g, (9, 6, 3))
+    assert g.stake == 3 and g.points == [6, 3, 0] and len(g.coins) == 9 and not g.over
+    assert g.boards[0]["points"] == [9, 6, 3] and g.boards[0]["out"] == []
+
+
+def test_knockout_player_without_coins_is_out_and_watches():
+    g = knockout(3)
+    play_round(g, (9, 6, 3))
+    play_round(g, (5, 4, 0))                     # third player wins nothing back
+    third = g.order[2]
+    assert g.knocked == [third] and g.boards[1]["out"] == [third] and not g.over
+    assert g.stake == 7 and g.points == [4, 0, 0] and len(g.coins) == 14
+    for _ in range(6):
+        assert g.current != third
+        shot(g)
+    play_round(g, (14, 0, 0))
+    assert g.over and g.ranks == g.order and g.points == [18, 0, 0]
+
+
+@pytest.mark.parametrize("n,teams", [(2, False), (4, True)])
+def test_knockout_two_sides(n, teams):
+    g = knockout(n, teams)
+    play_round(g, (11, 7))
+    assert g.stake == 7 and g.points == [4, 0] and len(g.coins) == 14
+    play_round(g, (0, 14))
+    assert not g.over and g.stake == 4 and g.points == [0, 10]
+    play_round(g, (0, 8))
+    assert g.over and g.points == [0, 18]
+    if teams:
+        assert g.winner_team == 1
+    else:
+        assert g.ranks[0] == g.order[1]
+
+
+def test_knockout_round_limit_most_coins_wins():
+    g = knockout(3, max_rounds=2)
+    play_round(g, (9, 6, 3))
+    play_round(g, (0, 0, 9))
+    assert g.over and len(g.boards) == 2 and g.ranks == [g.order[2], g.order[0], g.order[1]]
+
+
+def test_knockout_coins_of_a_player_who_leaves_stay_in_play():
+    g = knockout(3)
+    play_round(g, (9, 6, 3))
+    g.forfeit(g.order[0])
+    assert not g.over and total(g) == 18 and g.current != g.order[0]
+    play_round(g, (0, 5, 4))
+    assert total(g) == 18 and g.stake == 4 and len(g.coins) == 4 * 2 + 6
 
 
 # =============================================================== snakes & ladders: boards

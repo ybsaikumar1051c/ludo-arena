@@ -10,7 +10,7 @@ import "../styles/carrom.css";
 
 const SIDE = { red: 0, green: 1, yellow: 2, blue: 3 };
 const HEX = { red: "#ff3d52", green: "#12b76a", yellow: "#ffbf1f", blue: "#2a86ff" };
-const PULL = 300;                             // board units of pull for full power
+const PULL = 260;                             // board units of pull for full power
 const MIN_PULL = 26;                          // letting go closer than this cancels
 const SLIDE_MS = 420;
 const AIM_MS = 330;
@@ -227,27 +227,74 @@ class Table {
     g.stroke();
   }
 
-  aimLine(x, y, dx, dy, power, coins, reach = 1) {
-    const color = powerColor(power);
-    const hit = castRay(coins, x, y, dx, dy);
-    const ex = x + (hit.x - x) * reach;
-    const ey = y + (hit.y - y) * reach;
-    this.line([[x, y], [ex, ey]], "rgba(20,8,0,0.35)", 9);
-    this.line([[x, y], [ex, ey]], color, 5, [16, 13]);
-    if (reach < 1) return;
-    const far = 60 + power * 190;
-    if (hit.coin) {
-      const { x: cx, y: cy } = hit.coin;
-      this.line([[cx + hit.nx * R_COIN, cy + hit.ny * R_COIN], [cx + hit.nx * (R_COIN + far), cy + hit.ny * (R_COIN + far)]], "#fff", 5);
-      this.ring(cx, cy, R_COIN + 3, "#fff", 3.5);
-      const dot = dx * hit.nx + dy * hit.ny;   // what is left of the striker's way after the touch
-      const sx = dx - hit.nx * dot * 0.75;
-      const sy = dy - hit.ny * dot * 0.75;
-      this.line([[hit.x, hit.y], [hit.x + sx * far * 0.6, hit.y + sy * far * 0.6]], "rgba(20,40,100,0.55)", 4, [9, 9]);
-    } else {
-      this.line([[hit.x, hit.y], [hit.x + hit.nx * far * 0.8, hit.y + hit.ny * far * 0.8]], "rgba(20,40,100,0.55)", 4, [9, 9]);
+  /** Golden ring: this striker is yours to shoot. */
+  glow(x, y, quiet) {
+    const g = this.ctx;
+    g.save();
+    g.shadowColor = "#ffc21a";
+    g.shadowBlur = (quiet ? 8 : 26) * this.k;
+    this.ring(x, y, R_STRIKER + (quiet ? 4 : 8), "#f0a51e", quiet ? 4 : 10);
+    g.restore();
+    if (!quiet) this.ring(x, y, R_STRIKER + 10, "#ffe58a", 2.5);
+  }
+
+  dots(x, y, dx, dy, length, gap, size, color, grow = 0) {
+    const g = this.ctx;
+    g.fillStyle = color;
+    const n = Math.floor(length / gap);
+    for (let i = 1; i <= n; i++) {
+      const [a, b] = this.view(x + dx * gap * i, y + dy * gap * i);
+      g.beginPath(); g.arc(a, b, (size + (grow * i) / Math.max(1, n)) * this.k, 0, TAU); g.fill();
     }
-    this.ring(hit.x, hit.y, R_STRIKER, "rgba(255,255,255,0.95)", 3.5);
+  }
+
+  /** Glowing arrow: longer and redder with more power. */
+  arrow(x, y, dx, dy, power) {
+    const g = this.ctx;
+    const [a, b] = this.view(x, y);
+    const [c, d] = this.view(x + dx, y + dy);
+    const k = this.k;
+    const from = R_STRIKER + 12;
+    const tip = from + 70 + power * 190;
+    g.save();
+    g.translate(a, b);
+    g.rotate(Math.atan2(d - b, c - a));
+    g.scale(k, k);
+    g.beginPath();
+    g.moveTo(from, -8); g.lineTo(tip - 40, -10); g.lineTo(tip - 46, -28); g.lineTo(tip, 0);
+    g.lineTo(tip - 46, 28); g.lineTo(tip - 40, 10); g.lineTo(from, 8);
+    g.closePath();
+    const fill = g.createLinearGradient(from, 0, tip, 0);
+    fill.addColorStop(0, "#ffd21f"); fill.addColorStop(0.4, power > 0.45 ? "#ff3b14" : "#ff9a1f"); fill.addColorStop(0.62, "#ff5a1a");
+    fill.addColorStop(0.85, "#ffb51f"); fill.addColorStop(1, power > 0.45 ? "#ff2a10" : "#ff8a1f");
+    g.lineJoin = "round";
+    g.strokeStyle = "rgba(60,15,0,0.75)"; g.lineWidth = 5; g.stroke();
+    g.fillStyle = fill; g.fill();
+    g.restore();
+  }
+
+  aimLine(x, y, dx, dy, power, coins, reach = 1) {
+    const hit = castRay(coins, x, y, dx, dy);
+    const way = Math.hypot(hit.x - x, hit.y - y);
+    if (reach >= 1) {
+      const pull = 40 + power * 190;          // how far back the finger is
+      const [a, b] = this.view(x, y);
+      const g = this.ctx;
+      g.beginPath(); g.arc(a, b, (R_STRIKER + pull) * this.k, 0, TAU);
+      g.fillStyle = "rgba(0,0,0,0.07)"; g.fill();
+      g.setLineDash([2 * this.k, 9 * this.k]);
+      g.strokeStyle = "rgba(25,10,0,0.5)"; g.lineWidth = 2.5 * this.k; g.stroke();
+      g.setLineDash([]);
+      this.dots(x - dx * (R_STRIKER + 4), y - dy * (R_STRIKER + 4), -dx, -dy, pull, 24, 5, "rgba(30,14,4,0.75)", 2.5);
+      this.ring(hit.x, hit.y, R_STRIKER, "rgba(255,255,255,0.75)", 3);
+      this.dots(x, y, dx, dy, Math.max(0, way - R_STRIKER), 26, 5, "#fff");
+      const far = 50 + power * 170;
+      if (hit.coin) {
+        this.ring(hit.coin.x, hit.coin.y, R_COIN + 3, "#fff", 3.5);
+        this.dots(hit.coin.x + hit.nx * R_COIN, hit.coin.y + hit.ny * R_COIN, hit.nx, hit.ny, far, 22, 5, "#ffe27a");
+      } else this.dots(hit.x, hit.y, hit.nx, hit.ny, far, 26, 4, "rgba(255,255,255,0.65)");
+    }
+    this.arrow(x, y, dx, dy, power * reach);
   }
 
   /** Paints one frame; returns true while something is still moving. */
@@ -261,8 +308,8 @@ class Table {
 
     if (turn && !arranging) {                 // light up the side whose turn it is
       const s = SIDE[p ? p.last.color : turn];
-      const a = toBoard(200, 903, s);
-      const b = toBoard(800, 903, s);
+      const a = toBoard(330, 985, s);
+      const b = toBoard(670, 985, s);
       this.line([a, b], HEX[p ? p.last.color : turn], 8);
     }
 
@@ -307,13 +354,13 @@ class Table {
     for (const { c, x, y, s } of items) if (s > 0.05) this.put(c.kind, x, y, s);
     if (guide) this.aimLine(st.x, st.y, ...guide);
     if (st) {
-      this.put("striker", st.x, st.y, 1, st.waiting ? 0.75 : 1);
+      this.put("striker", st.x, st.y, 1, st.waiting ? 0.85 : 1);
       if (st.blocked) {
         const [a, b] = this.view(st.x, st.y);
         g.beginPath(); g.arc(a, b, R_STRIKER * this.k, 0, TAU);
         g.fillStyle = "rgba(255,30,60,0.5)"; g.fill();
         this.ring(st.x, st.y, R_STRIKER + 3, "#ff1e3c", 5);
-      } else if (st.mine && !p) this.ring(st.x, st.y, R_STRIKER + 6, aim ? powerColor(aim.power) : "rgba(255,255,255,0.9)", 4);
+      } else if (st.mine && !p) this.glow(st.x, st.y, !!aim);
     }
     if (arranging) {
       for (const c of this.coins) {
@@ -360,7 +407,7 @@ class Table {
 
 export default function CarromBoard({
   game, shot, onShotDone, players, turn, side = 0, canShoot = false, onShoot,
-  practice = false, onArrange, sound = defaultSound,
+  practice = false, note = "", onArrange, sound = defaultSound,
 }) {
   const canvasRef = useRef(null);
   const table = useRef(null);
@@ -573,9 +620,9 @@ export default function CarromBoard({
   const name = players?.find?.((p) => p.color === turn)?.name;
   let hint = "";
   if (plan) hint = badPlan ? "Coins in red overlap or sit in a pocket." : "Drag coins where you want them.";
-  else if (game?.over || playing) hint = "";
-  else if (canShoot) hint = blocked ? "A coin is in the way. Slide the striker." : aim ? "Let go to shoot. Pull back less to cancel." : "Slide to place. Pull back and let go to shoot.";
-  else if (name) hint = `${name} is aiming`;
+  else if (game?.over || (playing && (canShoot || !note))) hint = "";
+  else if (canShoot) hint = blocked ? "A coin is in the way. Slide the striker." : aim ? "Let go to shoot. Pull back less to cancel." : note || "Slide to place. Pull back and let go to shoot.";
+  else if (note || name) hint = note || `${name} is aiming`;
 
   return (
     <div className="cb">
@@ -589,7 +636,7 @@ export default function CarromBoard({
           <div className="cb-power" style={{ boxShadow: `inset 0 0 0 2px ${powerColor(aim.power)}` }}>Power {Math.round(aim.power * 100)}%</div>
         )}
       </div>
-      <p className={`cb-hint${(canShoot && blocked && !playing) || badPlan ? " bad" : ""}`} aria-live="polite">{hint}</p>
+      <p className={`cb-hint${(canShoot && blocked && !playing) || badPlan ? " bad" : ""}${note ? " note" : ""}`} aria-live="polite">{hint}</p>
       {!plan && (
         <div className={`cb-slider${ready ? " on" : ""}${blocked && ready ? " blocked" : ""}`}>
           <input type="range" min="0" max="1" step="0.005" value={pos} disabled={!ready} aria-label="Striker position"

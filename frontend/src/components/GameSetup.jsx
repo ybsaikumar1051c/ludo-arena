@@ -84,6 +84,7 @@ export function CarromSetup({ mode, onBack, onCreate }) {
   const players = type.players.includes(c.players) ? c.players : type.players[0];
   const teams = !!type.teams || (type.teamsOk && players === 4 && c.teams);
   const sides = teams || players === 2 ? 2 : players;
+  const knockout = type.id === "knockout";
   const pickType = (t) => {
     sound.click();
     set({ type: t.id, ...t.set, teams: !!t.teams, players: t.players.includes(c.players) ? c.players : t.players[0] });
@@ -102,8 +103,22 @@ export function CarromSetup({ mode, onBack, onCreate }) {
           </button>
         ))}
       </div>
-      {type.players.length > 1 && <Players value={players} options={type.players} onChange={(n) => set({ players: n, teams: n === 4 && c.teams })} />}
-      {type.teamsOk && players === 4 && <Toggle label="Two teams" hint="Opposite players share a score" value={teams} onChange={(v) => set({ teams: v })} />}
+      {type.players.length > 1 && (
+        <div className="seg seg-sides">
+          {[[2, false, "1 vs 1"], [3, false, "3 players"], [4, false, "4 players"], [4, true, "2 vs 2"]].map(([n, t, text]) => {
+            const on = players === n && teams === t;
+            return (
+              <button key={text} type="button" className={on ? "on" : ""} aria-pressed={on} onClick={() => { sound.click(); set({ players: n, teams: t }); }}>
+                {on && <motion.span layoutId="segpill3" className="pill" />}<span>{text}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {knockout && (
+        <p className="how-to">Everyone plays for all the coins and keeps what they pocket. Next round, each {teams ? "team" : "player"} puts in as many coins
+          as the lowest one has, and you play for those. With no coins left you are out and can watch. The last one with coins wins.</p>
+      )}
       {mode === "local" && <Names {...{ players, names, setNames }} />}
 
       {c.ownership === "traditional" && (
@@ -123,18 +138,25 @@ export function CarromSetup({ mode, onBack, onCreate }) {
           <button type="button" className={c.boards === 8 && c.target === 25 ? "on" : ""} onClick={() => { setCustomTarget(false); set({ boards: 8, target: 25, next_board: "reset", scoring: "board", queen: "cover", queen_points: 3, fouls: "official" }); }}>Official: 25 points or 8 boards</button>
         </div>
       )}
+      {knockout ? (
+        <Pick label="Rounds" hint={c.max_rounds ? "After the last round, most coins wins." : "Close matches can take a long time. Choose a limit for a shorter game."}
+          value={c.max_rounds} onChange={(v) => set({ max_rounds: v })} options={[[0, "Until one wins"], ...[2, 3, 5, 8, 10].map((n) => [n, `${n} rounds`])]} />
+      ) : (
+        <>
       <Pick label="Boards" value={c.boards} onChange={(v) => set({ boards: v })} options={[1, 2, 3, 5, 8, 10, 15].map((n) => [n, n === 1 ? "1 board" : `${n} boards`])} />
       <Pick label="Points to win" hint="Checked when a board ends. Pick more than one board to have time for it." value={customTarget ? -1 : c.target}
         onChange={(v) => { setCustomTarget(v === -1); set({ target: v === -1 ? 50 : v, ...(v && c.boards === 1 ? { boards: 8 } : {}) }); }}
         options={[[0, "Highest score"], ...[5, 10, 15, 20, 25, 29].map((n) => [n, `First to ${n}`]), [-1, "Custom"]]} />
       {customTarget && <Num label="Custom target" value={c.target} min={1} max={500} onChange={(v) => set({ target: v })} />}
+        </>
+      )}
       <Pick label="Time limit" value={c.minutes} onChange={(v) => set({ minutes: v })} options={MINUTES} />
 
       <details className="more-rules">
         <summary>More rules</summary>
-        <Pick label="Next board" hint={c.next_board === "carry" ? "Only the coins that are left stay on the board. No new coins." : "Every board starts with all the coins."}
+        {!knockout && <Pick label="Next board" hint={c.next_board === "carry" ? "Only the coins that are left stay on the board. No new coins." : "Every board starts with all the coins."}
           value={c.next_board} onChange={(v) => set({ next_board: v, ...(v === "carry" && c.boards === 1 ? { boards: 15 } : {}) })}
-          options={[["reset", "Reset all coins"], ["carry", "Carry over what is left"]]} />
+          options={[["reset", "Reset all coins"], ["carry", "Carry over what is left"]]} />}
         {c.next_board === "carry" && (
           <>
             <Pick label="A board lasts" value={c.rounds} onChange={(v) => set({ rounds: v })} options={[2, 3, 5, 8, 10].map((n) => [n, `${n} turns each`])} />
@@ -146,14 +168,14 @@ export function CarromSetup({ mode, onBack, onCreate }) {
             options={[["board", "Official"], ["coins", "Per coin"]]} />
         )}
         <Pick label="Queen" hint={QUEEN_TEXT[c.queen]} value={c.queen} onChange={(v) => set({ queen: v })} options={[["cover", "Must be covered"], ["free", "Free"], ["off", "No queen"]]} />
-        {c.queen !== "off" && <Num label="Queen points" value={c.queen_points} max={50} onChange={(v) => set({ queen_points: v })} />}
-        {(c.scoring === "coins" || c.next_board === "carry") && (
+        {c.queen !== "off" && !knockout && <Num label="Queen points" value={c.queen_points} max={50} onChange={(v) => set({ queen_points: v })} />}
+        {!knockout && (c.scoring === "coins" || c.next_board === "carry") && (
           <>
             <Num label="White coin points" value={c.white_points} max={50} onChange={(v) => set({ white_points: v })} />
             <Num label="Black coin points" value={c.black_points} max={50} onChange={(v) => set({ black_points: v })} />
           </>
         )}
-        <Pick label="Fouls" hint={FOUL_TEXT[c.fouls]} value={c.fouls} onChange={(v) => set({ fouls: v })} options={[["official", "Official"], ["friendly", "Friendly"], ["points", "Lose points"]]} />
+        <Pick label="Fouls" hint={FOUL_TEXT[c.fouls]} value={c.fouls} onChange={(v) => set({ fouls: v })} options={[["official", "Official"], ["friendly", "Friendly"], ...(knockout ? [] : [["points", "Lose points"]])]} />
         {c.fouls === "points" && <Num label="Points lost" value={c.foul_points} max={50} onChange={(v) => set({ foul_points: v })} />}
         <Pick label="If scores are equal" value={c.tiebreak} onChange={(v) => set({ tiebreak: v })} options={[["queen", "Queen wins"], ["fouls", "Fewer fouls wins"]]} />
         {mode !== "local" && <Pick label="Turn timer" hint="Too slow and the turn is lost" value={c.timer} onChange={(v) => set({ timer: v })} options={TIMER} />}

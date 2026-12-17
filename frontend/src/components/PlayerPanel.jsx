@@ -103,7 +103,7 @@ export default function PlayerPanel({ p, slot, isTurn, isMine, canRoll, onRoll, 
             transition={{ duration: 0.7, repeat: Infinity }} />
         )}
         <AnimatePresence>
-          {reaction && <FloatingReaction key={reaction.key} reaction={reaction} down={slot === 1 || slot === 2} />}
+          {reaction && <FloatingReaction key={reaction.key} reaction={reaction} down={slot === 1 || slot === 2 || kind === "carrom"} />}
         </AnimatePresence>
         {p.rank && <motion.span className="badge rank" initial={{ scale: 0, rotate: -90 }} animate={{ scale: 1, rotate: 0 }}>{MEDAL[p.rank]}</motion.span>}
       </div>

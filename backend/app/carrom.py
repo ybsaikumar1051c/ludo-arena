@@ -1,7 +1,7 @@
 """Carrom: physics, rules and computer player.
 
 `CarromGame` is one engine for every style of match: traditional black against white (singles and
-doubles), free-for-all where anyone may pocket anything, custom ownership, and practice. A match is
+doubles), free-for-all where anyone may pocket anything, knockout, custom ownership, and practice. A match is
 described by the settings in `clean_config`. The official settings follow the 1993 ICF Laws of Carrom
 (law numbers are given in comments); nothing about colours, teams or scores is fixed in the physics.
 
@@ -19,11 +19,11 @@ from .game import TEAM_OF, GameError
 from .turngame import TurnGame
 
 SIZE = 1000.0
-R_COIN = 21.0
-R_STRIKER = 27.0
+R_COIN = 26.0
+R_STRIKER = 34.0
 M_STRIKER = 2.4
-R_POCKET = 37.0
-POCKETS = ((32.0, 32.0), (968.0, 32.0), (32.0, 968.0), (968.0, 968.0))
+R_POCKET = 47.0
+POCKETS = ((53.0, 53.0), (947.0, 53.0), (53.0, 947.0), (947.0, 947.0))
 DT = 1 / 240
 FRICTION = 4.2                 # speed lost per step
 BOUNCE_WALL = 0.72
@@ -198,6 +198,9 @@ def clean_coins(data) -> list[dict]:
 
 VALUE_KINDS = ("white", "black", "queen")
 CHOICES = {
+    # knockout: coins are kept from round to round. Everyone puts in as many as the poorest player has and
+    # plays for them; a player without coins is out, until one player (or team) has them all.
+    "match": ("standard", "knockout"),
     "ownership": ("any", "traditional", "custom"),   # who may score which colour
     "colours": ("first_white", "first_black", "random"),
     "queen": ("cover", "free", "off"),
@@ -212,6 +215,7 @@ CHOICES = {
 NUMBERS = {   # default, lowest, highest
     "white_points": (1, 0, 50), "black_points": (1, 0, 50), "queen_points": (3, 0, 50), "foul_points": (1, 0, 50),
     "boards": (1, 1, 15), "target": (0, 0, 500), "minutes": (0, 0, 60), "rounds": (5, 1, 20),
+    "max_rounds": (0, 0, 30),                        # knockout: 0 = until one is left
 }
 OFFICIAL = {"ownership": "traditional", "scoring": "board", "queen": "cover", "fouls": "official",
             "boards": 8, "target": 25, "next_board": "reset"}
@@ -229,6 +233,10 @@ def clean_config(data: dict | None, players: int, teams: bool = False) -> dict:
         except (TypeError, ValueError, OverflowError):
             cfg[k] = default
     two_sides = players == 2 or teams
+    if cfg["match"] == "knockout":                   # one coin is always worth one coin
+        cfg.update(ownership="any", next_board="reset", white_points=1, black_points=1, queen_points=1, boards=1, target=0)
+        if cfg["fouls"] == "points":
+            cfg["fouls"] = "friendly"
     if cfg["ownership"] == "traditional" and not two_sides:
         cfg["ownership"] = "any"                     # black against white needs exactly two sides
     if cfg["ownership"] != "traditional" or cfg["next_board"] == "carry":
@@ -258,6 +266,10 @@ class CarromGame(TurnGame):
         self.points = [0] * len(self.sides)
         self.stats = {c: {"white": 0, "black": 0, "queen": 0, "fouls": 0} for c in self.order}
         self.boards: list[dict] = []                # finished boards
+        self.knockout = self.config["match"] == "knockout" and not self.practice
+        self.knocked: list[str] = []                # knockout: out of coins, only watching
+        self.stake = 0                              # knockout: coins everyone put in for this round
+        self.pot = 0                                # knockout: coins of players who left, for the next round
         self.ends_at = time.time() + self.config["minutes"] * 60 if self.config["minutes"] else None
         first = self.config["colours"]
         self.breaker = {"first_white": 0, "first_black": 1}.get(first, self.rng.randrange(2)) \
@@ -282,6 +294,9 @@ class CarromGame(TurnGame):
             self.owners = ["white" if i == white else "black" for i in range(2)]
         else:
             self.owners = self.config["owners"] if own == "custom" else ["both"] * len(self.sides)
+
+    def out(self, color: str) -> bool:
+        return super().out(color) or color in self.knocked
 
     # -------------------------------------------------------------- who owns what
     def owns(self, side: int, kind: str) -> bool:
@@ -523,6 +538,10 @@ class CarromGame(TurnGame):
                             "winner": self.sides[winner] if winner is not None else [],
                             "left": {k: sum(c["kind"] == k for c in self.coins) for k in VALUE_KINDS}})
         self.last["board"] = self.boards[-1]
+        if self.knockout:
+            if reason == "time" or not self._next_round():
+                self._finish()
+            return True
         target = cfg["target"]
         carry_done = cfg["next_board"] == "carry" and (done or reason == "stalemate")
         if (reason == "time" or carry_done or len(self.boards) >= cfg["boards"] and not (
@@ -547,6 +566,34 @@ class CarromGame(TurnGame):
         self._next_turn()
         return True
 
+    def _next_round(self) -> bool:
+        """Knockout: collect the stakes and set up the next round. False when the match is decided."""
+        spare = len(self.coins) + self.pot          # coins nobody managed to pocket stay in play
+        board = self.boards[-1]
+        board["out"] = []
+        if not self.coins:
+            for side, mine in enumerate(self.sides):
+                new = [c for c in mine if not self.out(c)]
+                if new and self.points[side] == 0:
+                    self.knocked += new
+                    self.forfeited += new           # ranked in the order they went out
+                    board["out"] += new
+        alive = [i for i, mine in enumerate(self.sides) if any(not self.out(c) for c in mine)]
+        if len(alive) < 2 or 0 < self.config["max_rounds"] <= len(self.boards):
+            return False
+        self.stake = min(self.points[i] for i in alive)
+        for i in alive:
+            self.points[i] -= self.stake
+        self.pot = 0
+        board["stake"] = self.stake
+        board["held"] = list(self.points)
+        self._sync()
+        self.breaker = (self.breaker + 1) % len(self.order)
+        self._new_board(opening(self.config["queen"] != "off")[:self.stake * len(alive) + spare])
+        self.turn_idx = self.breaker - 1
+        self._next_turn()
+        return True
+
     def _finish(self) -> None:
         """Best score wins; ties go to the queen (or to fewer fouls), then to more coins."""
         def key(side: int):
@@ -554,7 +601,7 @@ class CarromGame(TurnGame):
             queen, fouls = -sum(self.stats[c]["queen"] for c in mine), sum(self.stats[c]["fouls"] for c in mine)
             first = (queen, fouls) if self.config["tiebreak"] == "queen" else (fouls, queen)
             return -self.points[side], *first, -sum(self.captures[c] for c in mine)
-        live = [i for i, s in enumerate(self.sides) if any(not self.players[c].left for c in s)]
+        live = [i for i, s in enumerate(self.sides) if any(not self.players[c].left and c not in self.knocked for c in s)]
         live.sort(key=key)
         if self.teams:
             self.winner_team = live[0]
@@ -592,6 +639,10 @@ class CarromGame(TurnGame):
     def forfeit(self, color: str) -> dict | None:
         if not self.over:
             self._drop_queen(color)
+        if self.knockout and not self.teams and not self.out(color):      # their coins go into the next round
+            self.pot += self.points[self.side_of[color]]
+            self.points[self.side_of[color]] = 0
+            self._sync()
         if self.practice:
             self.phase = "done"
             return self.last
@@ -605,7 +656,7 @@ class CarromGame(TurnGame):
     def to_dict(self) -> dict:
         return {**super().to_dict(), "coins": self.coins, "queen_by": self.queen_by, "config": self.config,
                 "sides": self.sides, "owners": self.owners, "points": self.points, "stats": self.stats,
-                "debt": self.debt, "boards": self.boards, "practice": self.practice, "turns": self.turns,
+                "debt": self.debt, "boards": self.boards, "practice": self.practice, "knocked": self.knocked, "stake": self.stake, "turns": self.turns,
                 "ends_at": int(self.ends_at * 1000) if self.ends_at else None}
 
 

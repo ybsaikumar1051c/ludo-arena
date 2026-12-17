@@ -1,7 +1,7 @@
 // Draws the carrom board and its pieces onto offscreen canvases, once per size.
 import { SIZE, POCKETS, R_COIN, R_STRIKER } from "./carromPhysics.js";
 
-export const FRAME = 74;                      // wooden frame around the 1000-unit playing surface
+export const FRAME = 24;                      // thin dark rim: the playing surface gets all the room
 export const FULL = SIZE + FRAME * 2;
 const TAU = Math.PI * 2;
 
@@ -45,149 +45,112 @@ function grain(g, x, y, w, h, { lines, color, seed, vertical = false, wave = 7 }
   g.restore();
 }
 
+const rounded = (g, x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+
 export function boardLayer(px) {
   const c = canvas(px);
   const g = c.getContext("2d");
-  g.scale(px / FULL, px / FULL);
+  const k = px / FULL;
+  g.scale(k, k);
 
-  // frame: four mitred planks
-  const planks = [[0, 0, FULL, 0], [FULL, 0, FULL, FULL], [FULL, FULL, 0, FULL], [0, FULL, 0, 0]];
-  planks.forEach(([ax, ay, bx, by], i) => {
-    const inner = ([x, y]) => [x ? FULL - FRAME : FRAME, y ? FULL - FRAME : FRAME];
-    const [cx, cy] = inner([bx, by]);
-    const [dx, dy] = inner([ax, ay]);
-    g.save();
-    g.beginPath();
-    g.moveTo(ax, ay); g.lineTo(bx, by); g.lineTo(cx, cy); g.lineTo(dx, dy);
-    g.closePath();
-    g.clip();
-    const flat = i % 2 === 0;
-    const far = i === 1 || i === 2;
-    const at = far ? FULL : 0;
-    const to = far ? FULL - FRAME : FRAME;
-    const shade = flat ? g.createLinearGradient(0, at, 0, to) : g.createLinearGradient(at, 0, to, 0);
-    shade.addColorStop(0, "#3a1a0c");
-    shade.addColorStop(0.22, i === 0 ? "#8f4d27" : "#743a1b");
-    shade.addColorStop(0.75, "#5d2c14");
-    shade.addColorStop(1, "#2b1207");
-    g.fillStyle = shade;
-    g.fillRect(0, 0, FULL, FULL);
-    if (flat) grain(g, 0, i ? FULL - FRAME : 0, FULL, FRAME, { lines: 46, color: "#1d0a03", seed: 11 + i });
-    else grain(g, i === 1 ? FULL - FRAME : 0, 0, FRAME, FULL, { lines: 46, color: "#1d0a03", seed: 11 + i, vertical: true });
-    g.restore();
-  });
-  g.strokeStyle = "rgba(20,7,2,0.55)";
-  g.lineWidth = 2;
-  for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
-    g.beginPath();
-    g.moveTo(x * FULL, y * FULL);
-    g.lineTo(x ? FULL - FRAME : FRAME, y ? FULL - FRAME : FRAME);
-    g.stroke();
-  }
+  // dark rim
+  rounded(g, 0, 0, FULL, FULL, 66);
+  const rim = g.createLinearGradient(0, 0, 0, FULL);
+  rim.addColorStop(0, "#3a2717"); rim.addColorStop(0.5, "#24170d"); rim.addColorStop(1, "#150c06");
+  g.fillStyle = rim; g.fill();
+  g.strokeStyle = "rgba(255,214,160,0.2)"; g.lineWidth = 2.5;
+  rounded(g, 2, 2, FULL - 4, FULL - 4, 64); g.stroke();
 
-  // playing surface
+  // worn wood
   g.translate(FRAME, FRAME);
-  const wood = g.createRadialGradient(430, 380, 60, 500, 500, 760);
-  wood.addColorStop(0, "#f3d49a");
-  wood.addColorStop(0.6, "#e6bd7b");
-  wood.addColorStop(1, "#cf9c58");
+  rounded(g, 0, 0, SIZE, SIZE, 46);
+  g.save();
+  g.clip();
+  const wood = g.createRadialGradient(480, 470, 120, 500, 500, 740);
+  wood.addColorStop(0, "#b5824a"); wood.addColorStop(0.5, "#a36d3b"); wood.addColorStop(0.8, "#8a532d"); wood.addColorStop(1, "#683a1f");
   g.fillStyle = wood;
   g.fillRect(0, 0, SIZE, SIZE);
-  grain(g, 0, 0, SIZE, SIZE, { lines: 230, color: "#8d5521", seed: 77, wave: 16 });
-  g.save();                                   // cushions throw a shadow onto the board
-  g.beginPath();
-  g.rect(0, 0, SIZE, SIZE);
-  g.clip();
-  g.shadowColor = "rgba(40,15,0,0.75)";
-  g.shadowBlur = 26 * (px / FULL);
-  g.shadowOffsetX = g.shadowOffsetY = 7 * (px / FULL);
-  g.strokeStyle = "#2b1207";
-  g.lineWidth = 6;
-  g.strokeRect(-3, -3, SIZE + 6, SIZE + 6);
+  grain(g, 0, 0, SIZE, SIZE, { lines: 260, color: "#3f1f0c", seed: 77, vertical: true, wave: 12 });
+  grain(g, 0, 0, SIZE, SIZE, { lines: 90, color: "#f0c98f", seed: 31, vertical: true, wave: 18 });
+  const rnd = seeded(411);
+  for (let i = 0; i < 900; i++) {             // powder and small scratches, mostly near the edges
+    const a = rnd() * TAU;
+    const d = 560 * Math.sqrt(0.25 + 0.75 * rnd());
+    g.globalAlpha = 0.04 + rnd() * 0.1;
+    g.fillStyle = rnd() > 0.4 ? "#ffe3bb" : "#2b1206";
+    g.fillRect(500 + Math.cos(a) * d, 500 + Math.sin(a) * d, 1 + rnd() * 5, 1 + rnd() * 2);
+  }
+  g.globalAlpha = 1;
+  g.shadowColor = "rgba(15,5,0,0.9)";         // the rim throws a shadow onto the board
+  g.shadowBlur = 34 * k;
+  g.shadowOffsetY = 6 * k;
+  g.strokeStyle = "#150c06";
+  g.lineWidth = 8;
+  rounded(g, -4, -4, SIZE + 8, SIZE + 8, 50); g.stroke();
   g.restore();
 
-  // markings, one quarter at a time
-  const ink = "#3b1c0c";
-  const red = "#b3202f";
+  // printed markings, one quarter at a time
+  const ink = "rgba(66,26,16,0.72)";
+  const red = "#b0412f";
   for (let q = 0; q < 4; q++) {
     g.save();
     g.translate(500, 500);
     g.rotate((q * Math.PI) / 2);
     g.translate(-500, -500);
     g.strokeStyle = ink;
-    g.lineWidth = 5;
-    g.beginPath(); g.moveTo(200, 877); g.lineTo(800, 877); g.stroke();
+    g.lineWidth = 5.5;
+    g.beginPath(); g.moveTo(200, 884); g.lineTo(800, 884); g.stroke();
     g.lineWidth = 2.4;
-    g.beginPath(); g.moveTo(200, 823); g.lineTo(800, 823); g.stroke();
+    g.beginPath(); g.moveTo(200, 816); g.lineTo(800, 816); g.stroke();
     for (const x of [200, 800]) {
-      g.beginPath(); g.arc(x, 850, 27, 0, TAU);
-      g.fillStyle = "#edc98a"; g.fill();
-      g.lineWidth = 2.6; g.stroke();
-      g.beginPath(); g.arc(x, 850, 19, 0, TAU);
+      g.beginPath(); g.arc(x, 850, 33, 0, TAU);
+      g.fillStyle = "#8f5a32"; g.fill();
+      g.lineWidth = 5; g.stroke();
+      g.beginPath(); g.arc(x, 850, 25, 0, TAU);
       g.fillStyle = red; g.fill();
-      g.lineWidth = 1.4; g.stroke();
     }
-    g.lineWidth = 2.6;                        // arrow to the pocket
-    g.beginPath(); g.moveTo(330, 670); g.lineTo(108, 892); g.stroke();
-    g.fillStyle = ink;
-    g.beginPath(); g.moveTo(92, 908); g.lineTo(104, 876); g.lineTo(124, 896); g.closePath(); g.fill();
-    g.beginPath(); g.arc(346, 654, 23, Math.PI * 0.83, Math.PI * 2.67); g.stroke();
-    g.beginPath(); g.arc(346, 654, 7, 0, TAU); g.fillStyle = red; g.fill();
+    g.lineWidth = 2.8;                        // line towards the pocket
+    g.beginPath(); g.moveTo(290, 710); g.lineTo(122, 878); g.stroke();
+    g.lineWidth = 4;
+    g.beginPath(); g.arc(290, 710, 34, Math.PI * 0.86, Math.PI * 2.64); g.stroke();
     g.restore();
   }
 
-  // centre rose
+  // centre
   g.save();
   g.translate(500, 500);
   g.strokeStyle = ink;
-  g.lineWidth = 4; g.beginPath(); g.arc(0, 0, 120, 0, TAU); g.stroke();
-  g.lineWidth = 1.6; g.beginPath(); g.arc(0, 0, 111, 0, TAU); g.stroke();
-  for (let i = 0; i < 8; i++) {
-    g.save();
-    g.rotate((i * TAU) / 8);
-    g.beginPath();
-    g.moveTo(0, -24);
-    g.quadraticCurveTo(30, -62, 0, -108);
-    g.quadraticCurveTo(-30, -62, 0, -24);
-    g.fillStyle = i % 2 ? red : "#5a2a12";
-    g.globalAlpha = 0.85;
-    g.fill();
-    g.globalAlpha = 1;
-    g.lineWidth = 1.5;
-    g.stroke();
+  g.lineWidth = 4.5; g.beginPath(); g.arc(0, 0, 174, 0, TAU); g.stroke();
+  g.lineWidth = 2.2; g.globalAlpha = 0.65;
+  for (let i = 0; i < 4; i++) {
+    g.save(); g.rotate((i * TAU) / 4 + Math.PI / 4);
+    g.beginPath(); g.arc(0, -82, 62, 0, TAU); g.stroke();
     g.restore();
   }
-  g.beginPath(); g.arc(0, 0, 23, 0, TAU); g.fillStyle = red; g.fill(); g.lineWidth = 2; g.stroke();
+  g.globalAlpha = 1;
+  g.lineWidth = 4; g.beginPath(); g.arc(0, 0, 66, 0, TAU); g.stroke();
+  g.beginPath(); g.arc(0, 0, 38, 0, TAU); g.fillStyle = red; g.fill();
   g.restore();
 
   // pockets
   for (const [x, y] of POCKETS) {
-    g.beginPath(); g.arc(x, y, 45, 0, TAU);
-    const rim = g.createLinearGradient(x - 45, y - 45, x + 45, y + 45);
-    rim.addColorStop(0, "#f1cf7a"); rim.addColorStop(0.5, "#9a6a22"); rim.addColorStop(1, "#5a380d");
-    g.fillStyle = rim; g.fill();
-    g.beginPath(); g.arc(x, y, 38.5, 0, TAU);
-    const hole = g.createRadialGradient(x + 7, y + 9, 3, x, y, 39);
-    hole.addColorStop(0, "#2c211c"); hole.addColorStop(0.7, "#120b08"); hole.addColorStop(1, "#000");
+    g.beginPath(); g.arc(x, y, 51, 0, TAU);
+    g.fillStyle = "rgba(30,12,3,0.75)"; g.fill();
+    g.beginPath(); g.arc(x, y, 48, 0, TAU);
+    const hole = g.createRadialGradient(x, y + 8, 6, x, y, 48);
+    hole.addColorStop(0, "#333230"); hole.addColorStop(0.65, "#1d1c1b"); hole.addColorStop(1, "#050404");
     g.fillStyle = hole; g.fill();
-    g.save();
-    g.clip();
-    g.strokeStyle = "rgba(235,215,180,0.13)";
-    g.lineWidth = 1.6;
-    for (let k = -80; k <= 80; k += 13) {
-      g.beginPath(); g.moveTo(x + k - 40, y - 40); g.lineTo(x + k + 40, y + 40); g.stroke();
-      g.beginPath(); g.moveTo(x + k + 40, y - 40); g.lineTo(x + k - 40, y + 40); g.stroke();
-    }
-    g.restore();
+    g.beginPath(); g.arc(x, y, 49.5, Math.PI * 0.1, Math.PI * 0.9);
+    g.strokeStyle = "rgba(255,220,170,0.28)"; g.lineWidth = 2; g.stroke();
   }
   return c;
 }
 
 const LOOK = {
-  white: { edge: "#b98d4c", top: ["#fff6df", "#f0d8a6", "#d5b070"], line: "rgba(130,88,35,0.55)" },
-  black: { edge: "#0d0a09", top: ["#6b5d55", "#342b27", "#171210"], line: "rgba(255,235,215,0.22)" },
-  queen: { edge: "#7c0a1e", top: ["#ff7d8d", "#e0213f", "#a90f2b"], line: "rgba(255,225,200,0.6)" },
-  striker: { edge: "#a97a22", top: ["#ffffff", "#eaf0fb", "#b8c5de"], line: "rgba(38,84,170,0.75)" },
+  white: { edge: "#b59a80", base: ["#fff8ec", "#f3dfc9", "#d9bda1"], dark: "rgba(140,98,66,0.55)", light: "rgba(255,255,255,0.95)" },
+  black: { edge: "#0a0a0b", base: ["#4b4c50", "#2b2c2f", "#151517"], dark: "rgba(0,0,0,0.75)", light: "rgba(255,255,255,0.3)" },
+  queen: { edge: "#8c0710", base: ["#ff4c4f", "#ea1820", "#b90a14"], dark: "rgba(110,0,10,0.6)", light: "rgba(255,190,180,0.75)" },
+  striker: { edge: "#b9a795", base: ["#ffffff", "#fbf3ea", "#e6d8ca"], dark: "rgba(190,160,135,0.6)", light: "#ffffff" },
 };
 
 function piece(kind, r) {
@@ -195,30 +158,40 @@ function piece(kind, r) {
   const c = canvas(r * 2 + 2);
   const g = c.getContext("2d");
   g.translate(c.width / 2, c.height / 2);
-  g.beginPath(); g.arc(0, 0, r, 0, TAU); g.fillStyle = look.edge; g.fill();
-  const top = g.createRadialGradient(-r * 0.35, -r * 0.4, r * 0.05, 0, 0, r);
-  look.top.forEach((col, i) => top.addColorStop(i / 2, col));
-  g.beginPath(); g.arc(0, 0, r * 0.91, 0, TAU); g.fillStyle = top; g.fill();
-  g.strokeStyle = look.line;
-  g.lineWidth = Math.max(0.7, r * 0.055);
-  for (const k of kind === "striker" ? [0.72, 0.3] : [0.72, 0.55, 0.2]) {
-    g.beginPath(); g.arc(0, 0, r * k, 0, TAU); g.stroke();
-  }
-  if (kind === "striker" || kind === "queen") {
-    g.fillStyle = look.line;
-    for (let i = 0; i < 6; i++) {
-      g.save();
-      g.rotate((i * TAU) / 6);
-      g.beginPath(); g.ellipse(0, -r * 0.5, r * 0.09, r * 0.17, 0, 0, TAU); g.fill();
-      g.restore();
+  const disc = (f, fill) => { g.beginPath(); g.arc(0, 0, r * f, 0, TAU); g.fillStyle = fill; g.fill(); };
+  // a turned ridge: lit along the top on one side of the groove, dark on the other
+  const ridge = (f, w) => {
+    g.lineWidth = Math.max(0.6, r * w);
+    const a = g.createLinearGradient(0, -r * f, 0, r * f);
+    a.addColorStop(0, look.dark); a.addColorStop(1, look.light);
+    g.strokeStyle = a;
+    g.beginPath(); g.arc(0, 0, r * f, 0, TAU); g.stroke();
+    const b = g.createLinearGradient(0, -r * f, 0, r * f);
+    b.addColorStop(0, look.light); b.addColorStop(1, look.dark);
+    g.strokeStyle = b;
+    g.beginPath(); g.arc(0, 0, r * (f - w), 0, TAU); g.stroke();
+  };
+  disc(1, look.edge);
+  const top = g.createLinearGradient(0, -r, 0, r);
+  look.base.forEach((col, i) => top.addColorStop(i / 2, col));
+  disc(0.95, top);
+  ridge(0.86, 0.06);
+  if (kind === "striker") {
+    g.strokeStyle = "#dd7a3c";
+    g.lineWidth = Math.max(0.7, r * 0.045);
+    for (let ring = 0; ring < 2; ring++) {
+      for (let i = 0; i < 8; i++) {
+        g.save();
+        g.rotate(((i + ring / 2) * TAU) / 8);
+        g.beginPath(); g.ellipse(0, -r * (ring ? 0.27 : 0.41), r * (ring ? 0.09 : 0.12), r * (ring ? 0.15 : 0.19), 0, 0, TAU); g.stroke();
+        g.restore();
+      }
     }
+    disc(0.1, "#dd7a3c");
+  } else {
+    ridge(0.62, 0.06);
+    ridge(0.34, 0.05);
   }
-  g.beginPath();                              // light catching the upper edge
-  g.arc(0, 0, r * 0.84, Math.PI * 1.08, Math.PI * 1.62);
-  g.strokeStyle = kind === "black" ? "rgba(255,255,255,0.35)" : "rgba(255,255,255,0.8)";
-  g.lineWidth = Math.max(0.8, r * 0.09);
-  g.lineCap = "round";
-  g.stroke();
   return c;
 }
 
@@ -227,8 +200,8 @@ function shadow(r) {
   const g = c.getContext("2d");
   const m = c.width / 2;
   const s = g.createRadialGradient(m, m, r * 0.5, m, m, r * 1.4);
-  s.addColorStop(0, "rgba(45,18,0,0.6)");
-  s.addColorStop(1, "rgba(45,18,0,0)");
+  s.addColorStop(0, "rgba(20,7,0,0.7)");
+  s.addColorStop(1, "rgba(20,7,0,0)");
   g.fillStyle = s;
   g.fillRect(0, 0, c.width, c.width);
   return c;

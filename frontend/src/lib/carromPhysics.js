@@ -1,11 +1,11 @@
 // The browser's copy of `simulate` in backend/app/carrom.py. Keep the two line-for-line equal: only
 // + - * / and sqrt in the same order, so both give exactly the same shot. A backend test compares them.
 export const SIZE = 1000;
-export const R_COIN = 21;
-export const R_STRIKER = 27;
+export const R_COIN = 26;
+export const R_STRIKER = 34;
 export const M_STRIKER = 2.4;
-export const R_POCKET = 37;
-export const POCKETS = [[32, 32], [968, 32], [32, 968], [968, 968]];
+export const R_POCKET = 47;
+export const POCKETS = [[53, 53], [947, 53], [53, 947], [947, 947]];
 export const DT = 1 / 240;
 export const V_MAX = 2900;
 export const BASE_Y = 850;
