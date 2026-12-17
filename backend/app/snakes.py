@@ -158,6 +158,15 @@ def _cross(p, q, r, s) -> bool:
     return turn(p, q, r) * turn(p, q, s) < 0 and turn(r, s, p) * turn(r, s, q) < 0
 
 
+def _crowded(one, two, gap: float = 0.6) -> bool:
+    """Do two pieces run so close together that they are hard to tell apart?"""
+    def points(line):
+        (ax, ay), (bx, by) = line
+        return [(ax + (bx - ax) * t / 8, ay + (by - ay) * t / 8) for t in range(9)]
+    near = sum(any((x - u) ** 2 + (y - v) ** 2 < gap * gap for u, v in points(two)) for x, y in points(one))
+    return near >= 3
+
+
 LENGTHS = {"short": (0.08, 0.28), "medium": (0.25, 0.5), "long": (0.45, 0.85), "mixed": None, "random": (0.02, 0.95)}
 LEVELS = ("balanced", "easy", "hard", "very hard", "random")
 GRADES = ("easy", "medium", "hard", "very hard")
@@ -193,7 +202,7 @@ def random_board(options: dict | None = None) -> dict:
         return LENGTHS[name]
 
     best = None
-    for attempt in range(60):
+    for attempt in range(20 if no_cross else 60):     # spacing pieces out is slow: settle for the best of a few
         board = json.loads(json.dumps(base))
         starts = {i["from"] for i in board["snakes"] + board["ladders"]}
         ends = {i["to"] for i in board["snakes"] + board["ladders"]}
@@ -204,7 +213,7 @@ def random_board(options: dict | None = None) -> dict:
         missed = 0
         for key in order:
             snake = key == "snakes"
-            for _ in range(80):
+            for tries in range(120 if no_cross else 80):
                 low, high = span("snake" if snake else "ladder")
                 size = max(1, round(goal * rng.uniform(low, high)))
                 if snake and level in ("hard", "very hard"):
@@ -218,7 +227,7 @@ def random_board(options: dict | None = None) -> dict:
                 if {a, b} & starts or a in ends or b in ends:
                     continue
                 line = (cell(board, a), cell(board, b))
-                if no_cross and any(_cross(*line, *other) for other in lines):
+                if no_cross and any(_cross(*line, *other) or tries < 30 and _crowded(line, other) for other in lines):
                     continue
                 starts.add(a)
                 ends.add(b)
@@ -232,11 +241,11 @@ def random_board(options: dict | None = None) -> dict:
                 missed += 1
         if not _winnable(board):
             continue
-        off = missed * 10 + (0 if level == "random" or attempt > 24 else
+        off = missed * 10 + (0 if level == "random" or attempt > (8 if no_cross else 24) else
                              abs(GRADES.index(difficulty(board)["label"]) - GRADES.index(LEVEL_GRADE[level])))
         if best is None or off < best[0]:
             best = (off, board, missed)
-        if not off or attempt > 24 and not missed:
+        if not off or attempt > (8 if no_cross else 24) and not missed:
             break
     if best is None:
         raise GameError("Couldn't build a board like that. Try fewer snakes.")
