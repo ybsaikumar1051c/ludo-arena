@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { DICE_SKINS, THEMES, usePrefs } from "../lib/styles.js";
+import { boardPreview, coinsPreview, lookVars, strikerArt } from "../lib/carromArt.js";
+import { CARROM_BOARDS, CARROM_COINS, DICE_SKINS, STRIKERS, THEMES, usePrefs } from "../lib/styles.js";
 import { Icon } from "./Art.jsx";
 import { DiePreview } from "./Dice.jsx";
 
@@ -14,10 +15,34 @@ function MiniBoard() {
   );
 }
 
-/** Choose a dice skin and a board theme / wallpaper. */
-export default function StylePicker({ open, onClose, onChange }) {
+/** A picture drawn by the same code as the real board. */
+function Look({ px, className, draw, dep }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    ref.current.width = ref.current.height = px;
+    ref.current.getContext("2d").drawImage(draw(px), 0, 0, px, px);
+  }, [px, dep]);                                                // eslint-disable-line
+  return <canvas ref={ref} className={`look ${className}`} aria-hidden />;
+}
+
+const CARROM_TABS = {
+  cboard: { title: "Board", list: CARROM_BOARDS, wide: true,
+    look: (id, p) => <Look px={240} className="board" dep={`${id}${p.coins}${p.striker}`} draw={(px) => boardPreview(px, id, p.coins, p.striker)} /> },
+  coins: { title: "Coins", list: CARROM_COINS, look: (id) => <Look px={144} className="small" dep={id} draw={(px) => coinsPreview(px, id)} /> },
+  striker: { title: "Striker", list: STRIKERS, look: (id) => <Look px={144} className="small" dep={id} draw={(px) => strikerArt(id, px / 2 - 1)} /> },
+};
+
+/** Choose how the game looks: dice for the dice games; board, coins and striker for carrom; and the app's theme. */
+export default function StylePicker({ open, onClose, onChange, kind }) {
   const prefs = usePrefs();
-  const [tab, setTab] = useState("dice");
+  const [picked, setTab] = useState(null);
+  const tabs = kind === "carrom" ? ["cboard", "coins", "striker", "theme"] : ["dice", "theme"];
+  const tab = tabs.includes(picked) ? picked : tabs[0];
+  const carrom = CARROM_TABS[tab];
+  // the table, the slider and the coin dots take their colours from here
+  useEffect(() => {
+    for (const [k, v] of Object.entries(lookVars(prefs))) document.documentElement.style.setProperty(k, v);
+  }, [prefs.cboard, prefs.coins, prefs.striker]);               // eslint-disable-line
   return (
     <AnimatePresence>
       {open && (
@@ -31,10 +56,22 @@ export default function StylePicker({ open, onClose, onChange }) {
               <button className="back" onClick={onClose} aria-label="Close"><Icon name="close" /></button>
             </div>
             <div className="seg">
-              <button className={tab === "dice" ? "on" : ""} onClick={() => setTab("dice")}>Dice</button>
-              <button className={tab === "theme" ? "on" : ""} onClick={() => setTab("theme")}>Theme</button>
+              {tabs.map((t) => (
+                <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{CARROM_TABS[t]?.title || (t === "dice" ? "Dice" : "Theme")}</button>
+              ))}
             </div>
-            {tab === "dice" ? (
+            {carrom ? (
+              <div key={tab} className={`sp-grid ${carrom.wide ? "themes" : ""}`}>
+                {carrom.list.map((d) => (
+                  <motion.button key={d.id} className={`sp-item ${prefs[tab] === d.id ? "on" : ""}`} aria-pressed={prefs[tab] === d.id}
+                    whileTap={{ scale: 0.93 }} onClick={() => onChange({ [tab]: d.id })}>
+                    {carrom.look(d.id, prefs)}
+                    <span>{d.name}</span>
+                    {prefs[tab] === d.id && <b className="tick">✓</b>}
+                  </motion.button>
+                ))}
+              </div>
+            ) : tab === "dice" ? (
               <div className="sp-grid">
                 {DICE_SKINS.map((d, i) => (
                   <motion.button key={d.id} className={`sp-item ${prefs.dice === d.id ? "on" : ""}`}
@@ -61,7 +98,7 @@ export default function StylePicker({ open, onClose, onChange }) {
                 ))}
               </div>
             )}
-            <p className="muted sp-note">Other players see your dice. Saved to your account.</p>
+            <p className="muted sp-note">{kind === "carrom" ? "Other players see your striker. Board and coins change only for you." : "Other players see your dice."} Saved to your account.</p>
           </motion.div>
         </motion.div>
       )}

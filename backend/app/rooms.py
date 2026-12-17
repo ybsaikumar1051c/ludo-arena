@@ -16,7 +16,7 @@ from . import bot
 from . import carrom, snakes
 from .carrom import CarromGame, choose_shot
 from .ice import IceService
-from .style import REACT_COOLDOWN, REACTIONS, clean_prefs
+from .style import REACT_COOLDOWN, REACTIONS, clean_prefs, visible_prefs
 from .game import COLORS, HOME, SEATS_BY_COUNT, TEAM_OF, Game, GameError, Player, Rules
 from .snakes import SnakesGame
 
@@ -99,7 +99,7 @@ class Room:
         self.conns: dict[str, Connection] = {}          # session -> live connection
         self.peers: dict[str, str] = {}                 # session -> public voice peer id
         self.voice: dict[str, dict] = {}                # session -> {"muted": bool}
-        self.skins: dict[str, str] = {}                 # session -> dice skin the others see
+        self.skins: dict[str, dict] = {}                # session -> {"dice", "striker"} the others see
         self.chat_log: deque[dict] = deque(maxlen=CHAT_HISTORY)   # group chat, newest last
         self.chat_seq = 0
         self.game: Game | None = None
@@ -340,7 +340,7 @@ class Room:
                 "tokens": p.tokens, "rank": p.rank, "score": p.score,
                 "team": TEAM_OF[c] if self.teams else None,
                 "home": sum(t == HOME for t in p.tokens),
-                "dice": "classic" if p.is_bot else self.skins.get(p.session, "classic"),
+                **(visible_prefs(None) if p.is_bot else self.skins.get(p.session) or visible_prefs(None)),
             })
         return {
             "type": "state",
@@ -462,7 +462,7 @@ class Manager:
         conn.session, conn.room = session, room
         room.conns[session] = conn
         if conn.user:
-            room.skins[session] = conn.user.get("prefs", {}).get("dice", "classic")
+            room.skins[session] = visible_prefs(conn.user.get("prefs"))
         pending = room.forfeit_tasks.pop(session, None)
         if pending:
             pending.cancel()
@@ -787,7 +787,7 @@ class Manager:
             await room.send_all({"type": "react", "color": color, "name": room.seats[color].name, "id": rid})
 
     async def on_style(self, conn: Connection, msg: dict) -> None:
-        """Save dice skin / theme to the account and show the new dice to everyone in the room."""
+        """Save the look to the account and show the new dice or striker to everyone in the room."""
         prefs = clean_prefs(msg, conn.user.get("prefs"))
         if self.db:
             await self.db.set_prefs(conn.user["id"], prefs)
@@ -795,8 +795,8 @@ class Manager:
             c.user["prefs"] = prefs
             await c.send({"type": "prefs", "prefs": prefs})
             room = c.room
-            if room and c.session and room.code in self.rooms and room.skins.get(c.session) != prefs["dice"]:
-                room.skins[c.session] = prefs["dice"]
+            if room and c.session and room.code in self.rooms and room.skins.get(c.session) != visible_prefs(prefs):
+                room.skins[c.session] = visible_prefs(prefs)
                 await room.broadcast()
 
     # ----------------------------------------------------------------- invites

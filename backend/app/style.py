@@ -7,7 +7,11 @@ from __future__ import annotations
 
 DICE_SKINS = ("classic", "gold", "ruby", "ocean", "emerald", "neon", "wood", "galaxy", "candy", "marble")
 THEMES = ("royal", "wood", "ocean", "forest", "sunset", "galaxy", "candy", "festive", "felt")
-DEFAULT_PREFS = {"dice": "classic", "theme": "royal"}
+CARROM_BOARDS = ("classic", "maple", "walnut", "rosewood", "ocean", "emerald", "royal", "marble", "neon")
+CARROM_COINS = ("classic", "wood", "marble", "gold", "ice", "candy")
+STRIKERS = ("classic", "star", "ruby", "heart", "bolt", "lotus", "emerald", "gold")
+CHOICES = {"dice": DICE_SKINS, "theme": THEMES, "cboard": CARROM_BOARDS, "coins": CARROM_COINS, "striker": STRIKERS}
+DEFAULT_PREFS = {"dice": "classic", "theme": "royal", "cboard": "classic", "coins": "classic", "striker": "classic"}
 
 REACTIONS = frozenset({
     # funny
@@ -29,8 +33,10 @@ def clean_prefs(raw: object, base: dict | None = None) -> dict:
     """Known keys with known values only; anything else keeps the current (or default) value."""
     out = {**DEFAULT_PREFS, **(base or {})}
     if isinstance(raw, dict):
-        if raw.get("dice") in DICE_SKINS:
-            out["dice"] = raw["dice"]
-        if raw.get("theme") in THEMES:
-            out["theme"] = raw["theme"]
+        out.update({k: raw[k] for k, known in CHOICES.items() if raw.get(k) in known})
     return {k: out[k] for k in DEFAULT_PREFS}
+
+
+def visible_prefs(prefs: dict | None) -> dict:
+    """The part of someone's look that the other players see."""
+    return {k: (prefs or {}).get(k, DEFAULT_PREFS[k]) for k in ("dice", "striker")}

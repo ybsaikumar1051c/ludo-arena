@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Fragment, lazy, Suspense } from "react";
 import { COLORS, HEX, QUAD_INDEX } from "../lib/board.js";
 import { sound } from "../lib/sound.js";
+import { keepAwake } from "../lib/wakeLock.js";
 import { Icon, Pawn } from "./Art.jsx";
 import Board from "./Board.jsx";
 import { Fx, reducedMotion } from "../lib/fx.js";
@@ -244,6 +245,7 @@ function Results({ st, onRematch, onHome }) {
 const bySlotName = (st, color) => st.players.find((p) => p.color === color)?.name || color;
 
 export default function GameScreen({ view, send, onLeave, clockOffset, bubbles, reactions, voiceSlot, speaking, voiceMembers, onStyle, chat, onBoardDone }) {
+  useEffect(keepAwake, []);
   const st = view.st;
   const g = st.game;
   const rotation = st.mode !== "local" && st.you.length ? QUAD_INDEX[st.you[0]] : 0;

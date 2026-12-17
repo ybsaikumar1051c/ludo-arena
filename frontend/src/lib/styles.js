@@ -28,8 +28,39 @@ export const THEMES = [
   { id: "felt", name: "Green Felt" },
 ];
 
+// Carrom: what each of these looks like is in carromArt.js.
+export const CARROM_BOARDS = [
+  { id: "classic", name: "Classic" },
+  { id: "maple", name: "Maple" },
+  { id: "walnut", name: "Walnut" },
+  { id: "rosewood", name: "Rosewood" },
+  { id: "ocean", name: "Ocean" },
+  { id: "emerald", name: "Emerald" },
+  { id: "royal", name: "Royal" },
+  { id: "marble", name: "Marble" },
+  { id: "neon", name: "Neon" },
+];
+export const CARROM_COINS = [
+  { id: "classic", name: "Classic" },
+  { id: "wood", name: "Wooden" },
+  { id: "marble", name: "Marble" },
+  { id: "gold", name: "Gold" },
+  { id: "ice", name: "Ice" },
+  { id: "candy", name: "Candy" },
+];
+export const STRIKERS = [
+  { id: "classic", name: "Flower" },
+  { id: "star", name: "Blue star" },
+  { id: "ruby", name: "Ruby" },
+  { id: "heart", name: "Heart" },
+  { id: "bolt", name: "Lightning" },
+  { id: "lotus", name: "Lotus" },
+  { id: "emerald", name: "Emerald" },
+  { id: "gold", name: "Gold star" },
+];
+
 const KEY = "ludo.prefs";
-const DEFAULT = { dice: "classic", theme: "royal" };
+const DEFAULT = { dice: "classic", theme: "royal", cboard: "classic", coins: "classic", striker: "classic" };
 const listeners = new Set();
 
 function load() {
@@ -52,7 +83,7 @@ export function getPrefs() { return prefs; }
 /** Update locally (instant), e.g. from the picker or from the server's saved copy. */
 export function setPrefs(patch) {
   const next = { ...prefs, ...patch };
-  if (next.dice === prefs.dice && next.theme === prefs.theme) return;
+  if (Object.keys(DEFAULT).every((k) => next[k] === prefs[k])) return;
   prefs = next;
   localStorage.setItem(KEY, JSON.stringify(prefs));
   applyTheme(prefs.theme);

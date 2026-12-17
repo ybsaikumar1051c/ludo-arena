@@ -4,6 +4,7 @@ import time
 from fastapi.testclient import TestClient
 
 from app import rooms
+from app.style import DEFAULT_PREFS
 from app.main import app as asgi_app
 
 _n = itertools.count()
@@ -272,6 +273,21 @@ def test_private_room_rematch_starts_when_everyone_wants_it():
             wb.__exit__(None, None, None)
 
 
+def test_carrom_look_is_checked_and_friends_see_only_the_striker():
+    with TestClient(asgi_app) as client:
+        (a, ta, wa, _), (b, tb, wb, _), code = _two_player_game(client)
+        try:
+            wb.send_json({"type": "style", "cboard": "ocean", "coins": "gold", "striker": "bolt"})
+            assert recv_until(wb, "prefs")["prefs"] == {**DEFAULT_PREFS, "cboard": "ocean", "coins": "gold", "striker": "bolt"}
+            st = recv_until(wa, "state", lambda m: any(p["striker"] == "bolt" for p in m["players"]))
+            assert all("cboard" not in p and "coins" not in p for p in st["players"])
+            wb.send_json({"type": "style", "striker": "<b>", "coins": ["gold"], "cboard": None})
+            assert recv_until(wb, "prefs")["prefs"]["striker"] == "bolt"
+        finally:
+            wa.__exit__(None, None, None)
+            wb.__exit__(None, None, None)
+
+
 def test_ice_endpoint_requires_login():
     with TestClient(asgi_app) as client:
         assert client.get("/api/ice").status_code == 401
@@ -307,13 +323,13 @@ def test_reactions_style_and_cooldown(monkeypatch):
 
             # dice skin: saved to the account, shown to the other player, bad values ignored
             wb.send_json({"type": "style", "dice": "galaxy", "theme": "ocean"})
-            assert recv_until(wb, "prefs")["prefs"] == {"dice": "galaxy", "theme": "ocean"}
+            assert recv_until(wb, "prefs")["prefs"] == {**DEFAULT_PREFS, "dice": "galaxy", "theme": "ocean"}
             st = recv_until(wa, "state", lambda m: m["players"][1].get("dice") == "galaxy")
             assert st["players"][0]["dice"] == "classic"
             wb.send_json({"type": "style", "dice": "hacked", "theme": "nope"})
-            assert recv_until(wb, "prefs")["prefs"] == {"dice": "galaxy", "theme": "ocean"}
+            assert recv_until(wb, "prefs")["prefs"] == {**DEFAULT_PREFS, "dice": "galaxy", "theme": "ocean"}
             me = client.get("/api/me", headers=H(tb)).json()["user"]
-            assert me["prefs"] == {"dice": "galaxy", "theme": "ocean"}
+            assert me["prefs"] == {**DEFAULT_PREFS, "dice": "galaxy", "theme": "ocean"}
             login = client.post("/api/login", json={"username": b, "password": "secret1"}).json()
             assert login["user"]["prefs"]["dice"] == "galaxy"
         finally:

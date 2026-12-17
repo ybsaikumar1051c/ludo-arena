@@ -432,7 +432,7 @@ export default function App() {
           onSend={(text) => send({ type: "message", text })} />
       )}
 
-      <StylePicker open={styleOpen} onClose={() => setStyleOpen(false)}
+      <StylePicker open={styleOpen} kind={st?.kind || kind} onClose={() => setStyleOpen(false)}
         onChange={(patch) => { sound.click(); setPrefs(patch); send({ type: "style", ...getPrefs() }); }} />
 
       <ConfirmModal open={!!confirm} title={confirm?.title} text={confirm?.text}

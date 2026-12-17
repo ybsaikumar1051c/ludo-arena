@@ -3,9 +3,10 @@ import {
   SIZE, R_COIN, R_STRIKER, R_POCKET, POCKETS, DT, V_MAX, BASE_Y, BASE_MIN, BASE_MAX,
   createSim, coinBody, strikerBody, toBoard, fromBoard,
 } from "../lib/carromPhysics.js";
-import { FRAME, FULL, boardLayer, sprites } from "../lib/carromArt.js";
+import { FRAME, FULL, boardLayer, sprites, strikerArt } from "../lib/carromArt.js";
 import { reducedMotion } from "../lib/fx.js";
 import { sound as defaultSound } from "../lib/sound.js";
+import { usePrefs } from "../lib/styles.js";
 import "../styles/carrom.css";
 
 const SIDE = { red: 0, green: 1, yellow: 2, blue: 3 };
@@ -70,6 +71,9 @@ class Table {
     this.raf = 0;
     this.play = null;                         // the shot being replayed
     this.ui = {};
+    this.look = {};                           // {cboard, coins}: how this player likes it
+    this.skins = {};                          // colour -> striker, everyone brings their own
+    this.strikers = {};
     this.frame = this.frame.bind(this);
   }
 
@@ -80,8 +84,15 @@ class Table {
     this.px = px;
     this.canvas.width = this.canvas.height = px;
     this.k = px / FULL;
-    this.layer = boardLayer(px);
-    this.art = sprites(this.k);
+    this.paint();
+  }
+
+  /** Redraw the cached pictures, for a new size or a new look. */
+  paint() {
+    if (!this.px) return;
+    this.layer = boardLayer(this.px, this.look.cboard);
+    this.art = sprites(this.k, this.look.coins, this.look.cboard);
+    this.strikers = {};
     this.draw(performance.now());
   }
 
@@ -188,9 +199,14 @@ class Table {
     return [(a + FRAME) * this.k, (b + FRAME) * this.k];
   }
 
+  striker() {
+    const id = this.skins[this.play?.last?.color || this.ui.turn] || "classic";
+    return (this.strikers[id] ||= strikerArt(id, R_STRIKER * this.k));
+  }
+
   put(kind, x, y, scale = 1, alpha = 1) {
     const g = this.ctx;
-    const s = this.art[kind];
+    const s = kind === "striker" ? this.striker() : this.art[kind];
     const [a, b] = this.view(x, y);
     const w = s.width * scale;
     if (alpha !== 1) g.globalAlpha = alpha;
@@ -407,6 +423,8 @@ export default function CarromBoard({
   game, shot, onShotDone, players, turn, side = 0, canShoot = false, onShoot,
   practice = false, note = "", onArrange, sound = defaultSound,
 }) {
+  const { cboard, coins: coinSet } = usePrefs();
+  const skinKey = (players || []).map((p) => p.striker).join();
   const canvasRef = useRef(null);
   const table = useRef(null);
   const live = useRef({});
@@ -430,11 +448,19 @@ export default function CarromBoard({
   // one table per mounted canvas
   useEffect(() => {
     const t = table.current = new Table(canvasRef.current);
+    t.look = { cboard, coins: coinSet };
     t.resize();
     const ro = new ResizeObserver(() => t.resize());
     ro.observe(canvasRef.current);
     return () => { ro.disconnect(); t.stop(); table.current = null; };
-  }, []);
+  }, []);                                                       // eslint-disable-line
+
+  useEffect(() => {
+    const t = table.current;
+    if (t.look.cboard === cboard && t.look.coins === coinSet) return;
+    t.look = { cboard, coins: coinSet };
+    t.paint();
+  }, [cboard, coinSet]);
 
   // what the canvas shows besides coins
   useEffect(() => {
@@ -445,10 +471,11 @@ export default function CarromBoard({
       dir = { dx, dy, power: aim.power };
     }
     t.side = side;
+    t.skins = Object.fromEntries((players || []).map((p) => [p.color, p.striker]));
     t.ui = { turn: game?.over ? null : turn, aim: dir, arranging: !!plan, picked,
       striker: game?.over || !turn ? null : { x: sx, y: sy, blocked, mine: ready, waiting: !canShoot } };
     t.wake();
-  }, [aim, ready, blocked, seat, side, turn, sx, sy, plan, picked, canShoot, game?.over]);
+  }, [aim, ready, blocked, seat, side, turn, sx, sy, plan, picked, canShoot, game?.over, skinKey]);   // eslint-disable-line
 
   // settled state -> coins (a replay in progress finishes first)
   useEffect(() => {
