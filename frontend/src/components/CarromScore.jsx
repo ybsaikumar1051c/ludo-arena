@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { HEX } from "../lib/board.js";
+import { koPoints } from "../lib/games.js";
 import { Icon } from "./Art.jsx";
 
 const Coin = ({ kind }) => <i className={`coin-dot ${kind}`} aria-hidden />;
@@ -24,7 +25,7 @@ export function CarromPlayer({ g, color }) {
     return (
       <div className={`cp-score ${out ? "cp-out" : ""}`}>
         <motion.b key={g.points[side]} initial={{ scale: 1.5 }} animate={{ scale: 1 }}>{out ? "Out" : g.points[side]}</motion.b>
-        <small>{out ? "watching" : <><Coin kind="white" />{g.points[side] === 1 ? "coin" : "coins"}{g.queen_by === color && <span className="pending"> <Coin kind="queen" /></span>}</>}</small>
+        <small>{out ? "watching" : <>{koPoints(g.config) ? "points" : <><Coin kind="white" />{g.points[side] === 1 ? "coin" : "coins"}</>}{g.queen_by === color && <span className="pending"> <Coin kind="queen" /></span>}</>}</small>
       </div>
     );
   }
@@ -123,7 +124,7 @@ export function BoardResult({ st, board, carry }) {
       <RoundBanner title={`Round ${board.n} is over`}>
         <p className="rb-points">{st.game.sides.map((s, i) => <span key={i}>{s.map(name).join(" & ")} <b>{had(i)}</b></span>)}</p>
         {board.out?.length > 0 && <p className="rb-out">{board.out.map(name).join(" & ")} {board.out.length > 1 ? "are" : "is"} out of coins</p>}
-        {board.stake > 0 && <p>Next round: everyone puts in {board.stake} {board.stake === 1 ? "coin" : "coins"}</p>}
+        {board.stake > 0 && <p>Next round: everyone puts in {board.stake} {koPoints(st.game.config) ? "points" : board.stake === 1 ? "coin" : "coins"}{board.points.some((p) => p > 0 && p < board.stake) && ", or all they have"}</p>}
       </RoundBanner>
     );
   }

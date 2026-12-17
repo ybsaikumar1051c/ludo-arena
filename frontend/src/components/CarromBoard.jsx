@@ -150,7 +150,7 @@ class Table {
     if (last.gained || last.foul) {
       this.floats.push({ text: last.foul ? `Foul${last.gained < 0 ? ` ${last.gained}` : ""}` : `+${last.gained}`,
         bad: last.foul, x, y, t: performance.now() });
-      if (last.foul) p.sound.bad?.();
+      if (last.foul) p.sound.foul?.();
     }
     this.draw(performance.now());
     this.wake();
@@ -286,13 +286,9 @@ class Table {
       g.strokeStyle = "rgba(25,10,0,0.5)"; g.lineWidth = 2.5 * this.k; g.stroke();
       g.setLineDash([]);
       this.dots(x - dx * (R_STRIKER + 4), y - dy * (R_STRIKER + 4), -dx, -dy, pull, 24, 5, "rgba(30,14,4,0.75)", 2.5);
-      this.ring(hit.x, hit.y, R_STRIKER, "rgba(255,255,255,0.75)", 3);
       this.dots(x, y, dx, dy, Math.max(0, way - R_STRIKER), 26, 5, "#fff");
-      const far = 50 + power * 170;
-      if (hit.coin) {
-        this.ring(hit.coin.x, hit.coin.y, R_COIN + 3, "#fff", 3.5);
-        this.dots(hit.coin.x + hit.nx * R_COIN, hit.coin.y + hit.ny * R_COIN, hit.nx, hit.ny, far, 22, 5, "#ffe27a");
-      } else this.dots(hit.x, hit.y, hit.nx, hit.ny, far, 26, 4, "rgba(255,255,255,0.65)");
+      // nothing is given away after a coin; off the side, show where the striker turns
+      if (!hit.coin) this.dots(hit.x, hit.y, hit.nx, hit.ny, 50 + power * 170, 26, 4, "rgba(255,255,255,0.65)");
     }
     this.arrow(x, y, dx, dy, power * reach);
   }
@@ -404,6 +400,8 @@ class Table {
     return busy;
   }
 }
+
+defaultSound.loadCarrom();
 
 export default function CarromBoard({
   game, shot, onShotDone, players, turn, side = 0, canShoot = false, onShoot,

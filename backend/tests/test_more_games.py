@@ -50,7 +50,8 @@ def ids(g, kind, n=None):
 def total(g):
     """Every coin is in exactly one place."""
     if g.knockout:                               # coins are held as points between rounds
-        return sum(g.points) + g.pot + len(g.coins) + bool(g.queen_by)
+        worth = lambda kind: g.config[f"{kind}_points"]
+        return sum(g.points) + g.pot + sum(worth(c["kind"]) for c in g.coins) + (worth("queen") if g.queen_by else 0)
     on_board = [c["id"] for c in g.coins]
     piled = [p["coin"]["id"] for p in g.pile]
     queen = [0] if g.queen_by or g.queen_owner else []
@@ -597,9 +598,12 @@ def test_fuzz_no_coin_is_lost_and_every_match_ends(monkeypatch):
         teams = n == 4 and rng.random() < 0.5
         config = {k: rng.choice(v) for k, v in carrom.CHOICES.items()}
         config.update(boards=rng.randint(1, 4), target=rng.choice((0, 0, 10, 25)), rounds=rng.randint(1, 4),
-                      owners=[rng.choice(("white", "black", "both")) for _ in range(n)])
+                      owners=[rng.choice(("white", "black", "both")) for _ in range(n)],
+                      **{k: rng.choice((0, 1, 1, 2, 3, 5, 7, 10, 25, 50)) for k in ("white_points", "black_points", "queen_points")})
         g = carrom_game(n, teams, seed=case, **config)
         size = 18 if g.config["queen"] == "off" else 19
+        if g.knockout:
+            size = total(g)
         for step in range(4000):
             if g.over:
                 break
@@ -688,6 +692,25 @@ def test_knockout_coins_of_a_player_who_leaves_stay_in_play():
     assert not g.over and total(g) == 18 and g.current != g.order[0]
     play_round(g, (0, 5, 4))
     assert total(g) == 18 and g.stake == 4 and len(g.coins) == 4 * 2 + 6
+
+
+def test_knockout_coins_can_have_different_points():
+    g = carrom_game(2, match="knockout", queen="free", white_points=2, black_points=1, queen_points=5)
+    assert total(g) == 9 * 2 + 9 + 5
+    ids = {k: [c["id"] for c in g.coins if c["kind"] == k] for k in ("white", "black", "queen")}
+    shot(g, *ids["white"], *ids["queen"])        # 18 + 5
+    shot(g)
+    shot(g, *ids["black"])                       # 9
+    assert g.boards[0]["points"] == [23, 9] and g.stake == 9 and g.points == [14, 0]
+    kinds = [c["kind"] for c in g.coins]
+    assert kinds.count("white") * 2 + kinds.count("black") + kinds.count("queen") * 5 == 18 and total(g) == 32
+    assert len({(c["x"], c["y"]) for c in g.coins}) == len({c["id"] for c in g.coins}) == len(g.coins)
+
+
+def test_knockout_stakes_always_buy_a_coin():
+    g = carrom_game(2, match="knockout", queen="off", white_points=5, black_points=7)
+    g.coins, g.points, g.pot, g.boards = [], [2, 106], 0, [{}]
+    assert g._next_round() and g.coins and total(g) == 108 and g.points[0] == 0
 
 
 # =============================================================== snakes & ladders: boards

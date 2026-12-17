@@ -85,6 +85,7 @@ class Room:
         self.config = config                   # the game's own rules (carrom, snakes)
         self.board = board                     # {"name", "code", "data"} of a custom snakes board
         self.ready: set[str] = set()           # sessions that pressed "ready" in the lobby
+        self.again: set[str] = set()           # sessions that asked for a rematch
         self.manager = manager
         self.code = code
         self.mode = mode
@@ -175,6 +176,7 @@ class Room:
             self.game = Game(seated, self.rules, self.teams)
         self.started_at = datetime.now(timezone.utc)
         self.saved = False
+        self.again.clear()
         self.autostart_at = None
         if self.fill_task:
             self.fill_task.cancel()
@@ -332,7 +334,8 @@ class Room:
                 continue
             players.append({
                 "color": c, "name": p.name, "bot": p.is_bot, "registered": p.user_id is not None,
-                "left": p.left, "ready": p.is_bot or p.session in self.ready,
+                "left": p.left or bool(g and g.over and not p.is_bot and not p.session),
+                "ready": p.is_bot or p.session in self.ready, "again": p.session in self.again,
                 "connected": p.connected or p.is_bot, "away": p.away,
                 "tokens": p.tokens, "rank": p.rank, "score": p.score,
                 "team": TEAM_OF[c] if self.teams else None,
@@ -649,14 +652,34 @@ class Manager:
 
     async def on_rematch(self, conn: Connection, msg: dict) -> None:
         room = self.require_room(conn)
-        if conn.session != room.host:
+        private = room.mode == "online"
+        if conn.session != room.host and not private:
             raise GameError("Only the host can start a rematch")
         if room.status != "finished":
             raise GameError("The game is not over yet")
-        # players who left don't come back for the rematch
-        present = {c: p for c, p in room.seats.items() if p and (p.is_bot or (p.session and not p.left))}
-        if len(present) < 2 or (room.teams and len(present) < 4):
+        present = self._present(room)
+        if not room.controls(conn.session) or len(present) < 2 or (room.teams and len(present) < 4):
             raise GameError("Not enough players left for a rematch")
+        if private:                             # friends: everyone who is still here has to want it
+            room.again.add(conn.session)
+            if not self._all_want_rematch(room):
+                await room.broadcast()
+                return
+        await self._restart(room)
+
+    @staticmethod
+    def _present(room: Room) -> dict[str, Player]:
+        """Players who left don't come back for the rematch."""
+        return {c: p for c, p in room.seats.items() if p and (p.is_bot or (p.session and not p.left))}
+
+    def _all_want_rematch(self, room: Room) -> bool:
+        present = self._present(room)
+        people = [p for p in present.values() if not p.is_bot and p.connected]
+        return (room.status == "finished" and len(present) >= (4 if room.teams else 2)
+                and bool(people) and all(p.session in room.again for p in people))
+
+    async def _restart(self, room: Room) -> None:
+        present = self._present(room)
         room.colors = [c for c in room.colors if c in present]
         room.seats = {c: present[c] for c in room.colors}
         room.game = None
@@ -854,7 +877,9 @@ class Manager:
             return
         if room.host == session or room.host not in room.sessions():
             room.host = next(iter(room.sessions()), None)
-        if room.game:
+        if room.again and self._all_want_rematch(room):
+            await self._restart(room)           # the only one who hadn't agreed is gone
+        elif room.game:
             await room.update()                 # saves the result if the forfeit ended it
         else:
             await room.broadcast()
@@ -898,6 +923,9 @@ class Manager:
             if old:
                 old.cancel()
             room.forfeit_tasks[session] = asyncio.create_task(self._forfeit_later(room, session))
+        if room.again and self._all_want_rematch(room):
+            await self._restart(room)
+            return
         await room.broadcast()
 
 

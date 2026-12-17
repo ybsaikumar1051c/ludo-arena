@@ -107,6 +107,7 @@
 .how-to { margin: 0 0 8px; padding: 10px 12px; border-radius: 12px; background: var(--s2); font-size: 13px; line-height: 1.45; }
 .seg-sides button { padding: 10px 0; font-size: 13px; white-space: nowrap; }
 @media (max-width: 400px) { .seg.seg-sides { display: grid; grid-template-columns: 1fr 1fr; } }
+.results .again { margin: 0 0 8px; font-size: 14px; text-align: center; } .results .again:empty { display: none; }
 .rb-out { color: #ff9aa6; font-weight: 600; }
 @media (orientation: portrait), (min-height: 561px) {
   .carrom-table .panel-row.n3 .panel, .carrom-table .panel-row.n4 .panel { flex-direction: column; gap: 2px; padding: 6px 4px; text-align: center; }

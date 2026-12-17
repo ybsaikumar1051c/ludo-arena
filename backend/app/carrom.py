@@ -198,8 +198,8 @@ def clean_coins(data) -> list[dict]:
 
 VALUE_KINDS = ("white", "black", "queen")
 CHOICES = {
-    # knockout: coins are kept from round to round. Everyone puts in as many as the poorest player has and
-    # plays for them; a player without coins is out, until one player (or team) has them all.
+    # knockout: what you pocket is kept from round to round. Everyone puts in as many points as the poorest player
+    # has and plays for coins worth that much; a player with nothing is out, until one player (or team) has it all.
     "match": ("standard", "knockout"),
     "ownership": ("any", "traditional", "custom"),   # who may score which colour
     "colours": ("first_white", "first_black", "random"),
@@ -233,8 +233,10 @@ def clean_config(data: dict | None, players: int, teams: bool = False) -> dict:
         except (TypeError, ValueError, OverflowError):
             cfg[k] = default
     two_sides = players == 2 or teams
-    if cfg["match"] == "knockout":                   # one coin is always worth one coin
-        cfg.update(ownership="any", next_board="reset", white_points=1, black_points=1, queen_points=1, boards=1, target=0)
+    if cfg["match"] == "knockout":
+        cfg.update(ownership="any", next_board="reset", boards=1, target=0)
+        for k in ("white_points", "black_points", "queen_points"):
+            cfg[k] = max(1, cfg[k])                  # a worthless coin would knock out whoever pocketed it
         if cfg["fouls"] == "points":
             cfg["fouls"] = "friendly"
     if cfg["ownership"] == "traditional" and not two_sides:
@@ -268,8 +270,8 @@ class CarromGame(TurnGame):
         self.boards: list[dict] = []                # finished boards
         self.knockout = self.config["match"] == "knockout" and not self.practice
         self.knocked: list[str] = []                # knockout: out of coins, only watching
-        self.stake = 0                              # knockout: coins everyone put in for this round
-        self.pot = 0                                # knockout: coins of players who left, for the next round
+        self.stake = 0                              # knockout: points everyone put in for this round
+        self.pot = 0                                # knockout: points of players who left, or too few to make a coin
         self.ends_at = time.time() + self.config["minutes"] * 60 if self.config["minutes"] else None
         first = self.config["colours"]
         self.breaker = {"first_white": 0, "first_black": 1}.get(first, self.rng.randrange(2)) \
@@ -568,7 +570,8 @@ class CarromGame(TurnGame):
 
     def _next_round(self) -> bool:
         """Knockout: collect the stakes and set up the next round. False when the match is decided."""
-        spare = len(self.coins) + self.pot          # coins nobody managed to pocket stay in play
+        # coins nobody managed to pocket stay in play
+        spare = sum(self.config[f"{k['kind']}_points"] for k in self.coins) + self.pot
         board = self.boards[-1]
         board["out"] = []
         if not self.coins:
@@ -582,17 +585,37 @@ class CarromGame(TurnGame):
         if len(alive) < 2 or 0 < self.config["max_rounds"] <= len(self.boards):
             return False
         self.stake = min(self.points[i] for i in alive)
+        # with coins of different worth the stakes may not add up to a single coin: the others put in a bit more
+        while not (coins := self._coins_worth(sum(min(self.points[i], self.stake) for i in alive) + spare)):
+            self.stake += 1
+        self.pot = spare - sum(self.config[f"{k['kind']}_points"] for k in coins)
         for i in alive:
-            self.points[i] -= self.stake
-        self.pot = 0
+            paid = min(self.points[i], self.stake)
+            self.points[i] -= paid
+            self.pot += paid
         board["stake"] = self.stake
         board["held"] = list(self.points)
         self._sync()
         self.breaker = (self.breaker + 1) % len(self.order)
-        self._new_board(opening(self.config["queen"] != "off")[:self.stake * len(alive) + spare])
+        self._new_board(coins)
         self.turn_idx = self.breaker - 1
         self._next_turn()
         return True
+
+    def _coins_worth(self, points: int) -> list[dict]:
+        """Coins from one set worth as close to `points` as possible, never more, laid out from the middle."""
+        worth = [self.config[f"{k}_points"] for k in VALUE_KINDS]
+        best = max(((w, b, q) for w in range(10) for b in range(10) for q in range(1 + (self.config["queen"] != "off"))
+                    if w * worth[0] + b * worth[1] + q * worth[2] <= points),
+                   key=lambda n: (n[0] * worth[0] + n[1] * worth[1] + n[2] * worth[2], n[2], sum(n), -abs(n[0] - n[1])))
+        need = dict(zip(VALUE_KINDS, best))
+        picked = []
+        for coin in opening(self.config["queen"] != "off"):
+            if need[coin["kind"]]:
+                need[coin["kind"]] -= 1
+                picked.append(coin)
+        spots = opening(bool(best[2]))
+        return [{**coin, "x": at["x"], "y": at["y"]} for coin, at in zip(picked, spots)]
 
     def _finish(self) -> None:
         """Best score wins; ties go to the queen (or to fewer fouls), then to more coins."""

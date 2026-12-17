@@ -188,27 +188,56 @@ export const sound = {
   },
 };
 
-// ---- carrom: wood on wood. `power` is 0..1.
-let lastKnock = 0;
-sound.strike = (power = 0.5) => {
-  hiss(0, 0.02, 0.06 + power * 0.16, 2100, 3);
-  tone(430, 0.06, "triangle", 0.05 + power * 0.1, 0, 250);
+// ---- carrom: recorded knocks of wood and chips (public/sounds/LICENSE.txt). `power` is 0..1.
+const CARROM = { hit: 4, strike: 2, side: 2, pocket: 2 };
+const wood = { hit: [], strike: [], side: [], pocket: [] };
+let woodLoading = false;
+let desk = null;                                 // shared output: keeps a busy break from distorting
+const lastPlayed = {};
+
+/** Fetched when a carrom board opens, so the other games don't pay for it. */
+sound.loadCarrom = () => {
+  if (woodLoading || typeof OfflineAudioContext === "undefined") return;
+  woodLoading = true;
+  const decoder = new OfflineAudioContext(1, 1, 32000);
+  for (const [kind, n] of Object.entries(CARROM)) {
+    for (let i = 1; i <= n; i++) {
+      fetch(`/sounds/carrom-${kind}-${i}.wav`)
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)))
+        .then((data) => new Promise((ok, bad) => decoder.decodeAudioData(data, ok, bad)))
+        .then((buf) => wood[kind].push(buf))
+        .catch(() => { /* a synthesized click stands in */ });
+    }
+  }
 };
-sound.knock = (power = 0.5) => {                 // coin against coin; many land at once, so thin them out
+
+/** Harder hits are louder and brighter; soft touches are dull, as on a real board. */
+function knockWood(kind, power, gain, gap = 0) {
   const now = performance.now();
-  if (now - lastKnock < 22 || power < 0.02) return;
-  lastKnock = now;
-  const pitch = 0.9 + Math.random() * 0.25;
-  hiss(0, 0.014, 0.03 + power * 0.2, 3400 * pitch, 5);
-  tone(1250 * pitch, 0.035, "triangle", 0.015 + power * 0.1, 0, 800 * pitch);
-};
-sound.cushion = (power = 0.5) => {
-  if (power < 0.03) return;
-  tone(190, 0.07, "triangle", 0.03 + power * 0.14, 0, 110);
-  hiss(0, 0.02, 0.02 + power * 0.07, 900, 2);
-};
-sound.pot = () => {                              // the drop, then a soft landing in the net
-  tone(310, 0.12, "sine", 0.13, 0, 95);
-  hiss(0.05, 0.07, 0.09, 700, 1.4, 260);
-  hiss(0.15, 0.05, 0.05, 1500, 2);
-};
+  if (now - (lastPlayed[kind] || -1e4) < gap) return;
+  lastPlayed[kind] = now;
+  const p = Math.min(1, Math.max(0, power));
+  if (!wood[kind].length) { clack(0, 0.04 + p * 0.12, kind === "hit" ? 1 : 0.6); return; }
+  safe((a) => {
+    if (!desk) {
+      desk = a.createDynamicsCompressor();
+      desk.threshold.value = -12; desk.ratio.value = 5; desk.attack.value = 0.002; desk.release.value = 0.08;
+      desk.connect(a.destination);
+    }
+    const src = a.createBufferSource();
+    src.buffer = pick(wood[kind]);
+    src.playbackRate.value = 0.94 + Math.random() * 0.12;
+    const tone = a.createBiquadFilter();
+    tone.type = "lowpass"; tone.Q.value = 0.4;
+    tone.frequency.value = 1600 + 11000 * p;
+    const g = a.createGain();
+    g.gain.value = gain * (0.12 + 0.88 * Math.pow(p, 0.7));
+    src.connect(tone).connect(g).connect(desk);
+    src.start();
+  });
+}
+sound.strike = (power = 0.5) => knockWood("strike", 0.3 + power * 0.7, 0.8);
+sound.knock = (power = 0.5) => { if (power > 0.015) knockWood("hit", power, 0.85, 14); };
+sound.cushion = (power = 0.5) => { if (power > 0.025) knockWood("side", power, 0.75, 25); };
+sound.pot = () => knockWood("pocket", 0.75, 0.95);
+sound.foul = () => { tone(330, 0.16, "sine", 0.1, 0.1, 290); tone(247, 0.28, "sine", 0.1, 0.26, 205); };

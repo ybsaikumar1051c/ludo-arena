@@ -252,6 +252,26 @@ def test_rematch_without_the_player_who_left_is_refused():
             wb.__exit__(None, None, None)
 
 
+def test_private_room_rematch_starts_when_everyone_wants_it():
+    with TestClient(asgi_app) as client:
+        (a, ta, wa, _), (b, tb, wb, _), code = _two_player_game(client)
+        try:
+            room = asgi_app.state.manager.rooms[code]
+            for first, second, color in ((wb, wa, "yellow"), (wa, wb, "red")):      # the guest may ask first, too
+                room.game.phase = "done"
+                assert room.status == "finished"
+                first.send_json({"type": "rematch"})
+                st = recv_until(second, "state", lambda m: m["status"] == "finished")
+                assert [p["color"] for p in st["players"] if p["again"]] == [color]
+                second.send_json({"type": "rematch"})
+                for ws in (first, second):
+                    st = recv_until(ws, "state", lambda m: m["status"] == "playing")
+                    assert not any(p["again"] for p in st["players"])
+        finally:
+            wa.__exit__(None, None, None)
+            wb.__exit__(None, None, None)
+
+
 def test_ice_endpoint_requires_login():
     with TestClient(asgi_app) as client:
         assert client.get("/api/ice").status_code == 401

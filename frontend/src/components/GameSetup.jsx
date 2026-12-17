@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import { COLORS, HEX } from "../lib/board.js";
-import { CARROM_DEFAULT, CARROM_TYPES, FOUL_TEXT, QUEEN_TEXT, SNAKES_DEFAULT, saveConfig, savedConfig } from "../lib/games.js";
+import { koPoints, CARROM_DEFAULT, CARROM_TYPES, FOUL_TEXT, QUEEN_TEXT, SNAKES_DEFAULT, saveConfig, savedConfig } from "../lib/games.js";
 import { sound } from "../lib/sound.js";
 import { Icon } from "./Art.jsx";
 import { GameIcon } from "./GameSwitch.jsx";
@@ -85,6 +85,7 @@ export function CarromSetup({ mode, onBack, onCreate }) {
   const teams = !!type.teams || (type.teamsOk && players === 4 && c.teams);
   const sides = teams || players === 2 ? 2 : players;
   const knockout = type.id === "knockout";
+  const worth = knockout && koPoints(c);
   const pickType = (t) => {
     sound.click();
     set({ type: t.id, ...t.set, teams: !!t.teams, players: t.players.includes(c.players) ? c.players : t.players[0] });
@@ -116,8 +117,8 @@ export function CarromSetup({ mode, onBack, onCreate }) {
         </div>
       )}
       {knockout && (
-        <p className="how-to">Everyone plays for all the coins and keeps what they pocket. Next round, each {teams ? "team" : "player"} puts in as many coins
-          as the lowest one has, and you play for those. With no coins left you are out and can watch. The last one with coins wins.</p>
+        <p className="how-to">Everyone plays for all the coins and keeps what they pocket. Next round, each {teams ? "team" : "player"} puts in as many {worth ? "points" : "coins"}{" "}
+          as the lowest one has, and you play for {worth ? "coins worth that much" : "those"}. With nothing left you are out and can watch. The last one left wins.</p>
       )}
       {mode === "local" && <Names {...{ players, names, setNames }} />}
 
@@ -131,6 +132,15 @@ export function CarromSetup({ mode, onBack, onCreate }) {
           options={[["white", "White only"], ["black", "Black only"], ["both", "Both colours"]]} />
       ))}
 
+      {knockout && (
+        <>
+          <h3>Points for each coin</h3>
+          <Num label="White coin" value={c.white_points} min={1} max={50} onChange={(v) => set({ white_points: v })} />
+          <Num label="Black coin" value={c.black_points} min={1} max={50} onChange={(v) => set({ black_points: v })} />
+          {c.queen !== "off" && <Num label="Queen (red)" value={c.queen_points} min={1} max={50} onChange={(v) => set({ queen_points: v })} />}
+        </>
+      )}
+
       <h3>Match length</h3>
       {type.id !== "custom" && type.set.scoring === "board" && (
         <div className="chips">
@@ -139,7 +149,7 @@ export function CarromSetup({ mode, onBack, onCreate }) {
         </div>
       )}
       {knockout ? (
-        <Pick label="Rounds" hint={c.max_rounds ? "After the last round, most coins wins." : "Close matches can take a long time. Choose a limit for a shorter game."}
+        <Pick label="Rounds" hint={c.max_rounds ? `After the last round, most ${worth ? "points" : "coins"} wins.` : "Close matches can take a long time. Choose a limit for a shorter game."}
           value={c.max_rounds} onChange={(v) => set({ max_rounds: v })} options={[[0, "Until one wins"], ...[2, 3, 5, 8, 10].map((n) => [n, `${n} rounds`])]} />
       ) : (
         <>

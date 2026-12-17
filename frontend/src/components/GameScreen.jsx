@@ -1,3 +1,4 @@
+import { koPoints } from "../lib/games.js";
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Fragment, lazy, Suspense } from "react";
@@ -196,6 +197,11 @@ function Results({ st, onRematch, onHome }) {
   }
   const quitter = g.last?.type === "forfeit" ? byColor[g.last.color] : null;
   const stillHere = st.players.filter((p) => !p.empty && !p.left).length;
+  const priv = st.mode === "online";              // with friends: starts when everyone still here agrees
+  const others = st.players.filter((p) => !p.empty && !p.left && !p.bot && p.connected && !mine.includes(p.color));
+  const asked = priv && st.players.some((p) => p.again && mine.includes(p.color));
+  const wants = others.filter((p) => p.again).map((p) => p.name);
+  const waiting = others.filter((p) => !p.again).map((p) => p.name);
   const canRematch = stillHere >= 2 && (!st.teams || stillHere === 4);
   const order = st.teams ? [...list, ...st.players.filter((p) => !list.includes(p.color)).map((p) => p.color)] : g.ranks;
   return (
@@ -218,13 +224,16 @@ function Results({ st, onRematch, onHome }) {
               {byColor[c]?.name}
               {byColor[c]?.left && <small className="left-tag">left</small>}
               {st.teams && <small className={`team t${byColor[c].team}`}>Team {byColor[c].team ? "B" : "A"}</small>}
-              {st.kind === "carrom" && <span className="pts">{byColor[c]?.score} {g.config.match === "knockout" ? "coins" : "pts"}</span>}
+              {st.kind === "carrom" && <span className="pts">{byColor[c]?.score} {g.config.match === "knockout" && !koPoints(g.config) ? "coins" : "pts"}</span>}
               {st.kind === "snakes" && <span className="pts">{g.config.best_of > 1 ? `${g.wins[c]} won` : byColor[c]?.score === g.goal ? "Finished" : `Square ${byColor[c]?.score}`}</span>}
             </motion.li>
           ))}
         </ol>
+        {priv && <p className="again" aria-live="polite">{!canRematch ? "Not enough players left for a rematch." : asked ? `Waiting for ${waiting.join(" and ")} to accept` : wants.length ? `${wants.join(" and ")} ${wants.length > 1 ? "want" : "wants"} a rematch!` : ""}</p>}
         <div className="row">
-          {st.host && canRematch && <motion.button className="btn primary" whileTap={{ scale: 0.94 }} onClick={onRematch}>Play again</motion.button>}
+          {(priv || st.host) && canRematch && (
+            <motion.button className="btn primary" whileTap={{ scale: 0.94 }} onClick={onRematch} disabled={asked}>{!priv ? "Play again" : asked ? "Waiting…" : "Rematch"}</motion.button>
+          )}
           <motion.button className="btn dark" whileTap={{ scale: 0.94 }} onClick={onHome}>Home</motion.button>
         </div>
       </motion.div>
