@@ -12,3 +12,6 @@
 .mm-left i.off { opacity: 0.25; }
 .board-frame.morris { display: flex; justify-content: center; }
 .board-frame.morris { background: none !important; box-shadow: none !important; border: 0 !important; padding: 0 !important; }
+.morris-board.dragging { cursor: grabbing; }
+.morris-board.dragging .mm-piece { pointer-events: none; }
+.mm-hit.on { cursor: grab; }

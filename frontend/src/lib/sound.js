@@ -360,11 +360,39 @@ sound.slideStriker = (moved = 0.02) => {
 };
 
 // ---- three men's morris: wooden pieces set down and slid along carved lines
+/** A heavy round piece landing in a carved hole: a low body thump under the wooden knock. */
+function thock(delay, gain, pitch = 1) {
+  tone(150 * pitch, 0.09, "sine", gain * 0.32, delay, 70 * pitch);
+  tap(delay, gain, 0.5 * pitch, 2200);
+}
+/** Wood rubbing along a groove. */
+function scrape(delay, dur, gain) {
+  safe((a) => {
+    const t = a.currentTime + delay;
+    const src = a.createBufferSource();
+    src.buffer = noise(a);
+    const f = a.createBiquadFilter();
+    f.type = "lowpass"; f.Q.value = 3;
+    f.frequency.setValueAtTime(380, t);
+    f.frequency.linearRampToValueAtTime(900, t + dur * 0.6);
+    f.frequency.linearRampToValueAtTime(500, t + dur);
+    const g = a.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.05);
+    g.gain.setValueAtTime(gain * 0.8, t + dur * 0.7);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f).connect(g).connect(a.destination);
+    src.start(t, Math.random() * 0.3);
+    src.stop(t + dur + 0.05);
+  });
+}
 sound.morris = {
-  place() { tap(0, 0.55, 0.8, 2800); tap(0.05, 0.15, 1.1, 3400); },
-  slide() { hiss(0, 0.32, 0.035, 700, 0.8, 1300); tap(0.34, 0.5, 0.7, 2400); },
-  pick() { tap(0, 0.22, 1.2, 3600); },
-  line() { [0, 2, 4, 7].forEach((n, i) => marimba(PENTA[n + 2], 0.12 + i * 0.1, 0.1, 0.7)); },
-  lose() { marimba(392, 0.1, 0.09, 0.4); marimba(294, 0.3, 0.09, 0.7); },
-  draw() { marimba(523, 0.05, 0.08, 0.4); marimba(523, 0.3, 0.07, 0.5); },
+  place() { thock(0, 0.75); },
+  slide() { tap(0, 0.18, 1.1, 3000); scrape(0.02, 0.36, 0.09); thock(0.38, 0.6, 1.08); },
+  pick() { tap(0, 0.3, 1.25, 4200); tone(660, 0.05, "sine", 0.03); },
+  drop() { tap(0, 0.25, 0.9, 2600); },
+  line() { [0, 4, 7, 12].forEach((n, i) => tone(523 * 2 ** (n / 12), 0.35, "triangle", 0.07, 0.15 + i * 0.09)); tone(1046, 0.6, "sine", 0.05, 0.55); },
+  lose() { tone(330, 0.25, "triangle", 0.07, 0.15, 300); tone(262, 0.45, "triangle", 0.07, 0.4, 230); },
+  draw() { tone(440, 0.2, "triangle", 0.06, 0.1); tone(440, 0.3, "triangle", 0.05, 0.35); },
+  bad() { tone(180, 0.12, "sine", 0.06, 0, 140); },
 };
