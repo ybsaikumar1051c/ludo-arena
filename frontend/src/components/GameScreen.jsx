@@ -351,7 +351,12 @@ export default function GameScreen({ view, send, onLeave, clockOffset, bubbles, 
         </motion.div>
         {kind !== "carrom" && <div className="panel-row bottom">{panel(0)}{panel(3)}</div>}
         {kind === "carrom" && g && !g.practice && <CarromBar g={g} offset={clockOffset} onOpen={() => setSheet(true)} />}
-        {kind === "snakes" && g?.ends_at && <div className="match-bar">Time left <Clock endsAt={g.ends_at} offset={clockOffset} /></div>}
+        {kind === "snakes" && (g?.ends_at || g?.shuffle_at) && !g.over && (
+          <div className="match-bar">
+            {g.shuffle_at && <Clock endsAt={g.shuffle_at} offset={clockOffset} before="Snakes move in " done="Snakes are moving!" />}
+            {g.ends_at && <span>Time left <Clock endsAt={g.ends_at} offset={clockOffset} /></span>}
+          </div>
+        )}
         {g?.practice && (
           <div className="practice-bar chips">
             {LAYOUTS.map(([id, text]) => (

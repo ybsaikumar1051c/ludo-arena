@@ -241,3 +241,105 @@ sound.knock = (power = 0.5) => { if (power > 0.015) knockWood("hit", power, 0.85
 sound.cushion = (power = 0.5) => { if (power > 0.025) knockWood("side", power, 0.75, 25); };
 sound.pot = () => knockWood("pocket", 0.75, 0.95);
 sound.foul = () => { tone(330, 0.16, "sine", 0.1, 0.1, 290); tone(247, 0.28, "sine", 0.1, 0.26, 205); };
+
+// ---- snakes & ladders: a wooden pawn, marimba notes for ladders, a hiss and a slide for snakes
+const PENTA = [523, 587, 659, 784, 880, 1047, 1175, 1319, 1568, 1760, 2093];
+
+/** A soft mallet note: a pure tone with a quiet fourth harmonic, gone in a moment. */
+function marimba(freq, delay = 0, gain = 0.12, len = 0.45) {
+  safe((a) => {
+    const t = a.currentTime + delay;
+    const out = a.createGain();
+    out.gain.setValueAtTime(0.0001, t);
+    out.gain.exponentialRampToValueAtTime(gain, t + 0.006);
+    out.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    out.connect(a.destination);
+    [[1, 1], [3.98, 0.22], [9.9, 0.05]].forEach(([k, g]) => {
+      const o = a.createOscillator();
+      const og = a.createGain();
+      o.frequency.value = freq * k;
+      og.gain.setValueAtTime(g, t);
+      og.gain.exponentialRampToValueAtTime(0.0001, t + len / (k > 1 ? k * 0.8 : 1));
+      o.connect(og).connect(out);
+      o.start(t);
+      o.stop(t + len + 0.05);
+    });
+  });
+}
+
+/** A recorded wooden tap, slowed down and darkened for a pawn on a board. */
+function tap(delay, gain, rate = 0.7, bright = 2600) {
+  if (!wood.hit.length) { marimba(180 / rate, delay, gain * 0.5, 0.08); return; }
+  safe((a) => {
+    const t = a.currentTime + delay;
+    const src = a.createBufferSource();
+    src.buffer = pick(wood.hit);
+    src.playbackRate.value = rate * (0.95 + Math.random() * 0.1);
+    const f = a.createBiquadFilter();
+    f.type = "lowpass"; f.frequency.value = bright;
+    const g = a.createGain();
+    g.gain.value = gain;
+    src.connect(f).connect(g).connect(a.destination);
+    src.start(t);
+  });
+}
+
+/** A sine that glides from one pitch to another, with a little wobble. */
+function glide(from, to, dur, gain, delay = 0, wobble = 0) {
+  safe((a) => {
+    const t = a.currentTime + delay;
+    const o = a.createOscillator();
+    o.type = "triangle";
+    o.frequency.setValueAtTime(from, t);
+    o.frequency.exponentialRampToValueAtTime(to, t + dur);
+    if (wobble) {
+      const lfo = a.createOscillator();
+      const depth = a.createGain();
+      lfo.frequency.value = 9;
+      depth.gain.value = wobble;
+      lfo.connect(depth).connect(o.frequency);
+      lfo.start(t); lfo.stop(t + dur + 0.05);
+    }
+    const g = a.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + 0.05);
+    g.gain.setValueAtTime(gain, t + dur * 0.7);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(a.destination);
+    o.start(t); o.stop(t + dur + 0.05);
+  });
+}
+
+sound.snakes = {
+  hop(delay = 0) { tap(delay, 0.38, 0.62, 2200); },
+  climb(rungs, seconds) {                           // one note higher for every rung
+    marimba(392, 0, 0.1, 0.3);
+    for (let i = 0; i < rungs; i++) {
+      const note = PENTA[Math.min(PENTA.length - 1, Math.round((i / Math.max(1, rungs - 1)) * (PENTA.length - 3)))];
+      marimba(note, 0.05 + (i / rungs) * seconds, 0.085, 0.35);
+    }
+    marimba(PENTA[PENTA.length - 1], seconds + 0.05, 0.09, 0.8);
+  },
+  bite() {
+    hiss(0, 0.5, 0.11, 6200, 1.6, 4200);            // the hiss
+    tap(0.02, 0.6, 0.45, 1500);                     // the snap of the jaws
+    marimba(233, 0.06, 0.07, 0.25);
+  },
+  slide(seconds) {                                  // down and down, wobbling like the body
+    glide(820, 170, seconds, 0.05, 0.05, 22);
+    hiss(0.05, seconds, 0.025, 900, 0.8, 250);
+  },
+  stuck() { tap(0, 0.4, 0.5, 1600); tap(0.12, 0.3, 0.45, 1400); },
+  finish() {
+    [0, 2, 4, 5, 7].forEach((n, i) => marimba(PENTA[n] , i * 0.09, 0.11, 0.6));
+    marimba(PENTA[10], 0.5, 0.08, 1.2);
+    hiss(0.45, 0.7, 0.02, 7000, 2);
+  },
+  shuffle(seconds = 2.6) {                          // everything lifts, swirls round and settles
+    hiss(0, seconds * 0.55, 0.06, 300, 0.7, 2600);
+    hiss(seconds * 0.5, seconds * 0.4, 0.05, 2600, 0.7, 300);
+    for (let i = 0; i < 9; i++) marimba(PENTA[(i * 3) % PENTA.length], 0.15 + i * seconds * 0.08, 0.05, 0.5);
+    tap(seconds - 0.15, 0.5, 0.4, 1200);
+    marimba(392, seconds - 0.12, 0.08, 0.6);
+  },
+};

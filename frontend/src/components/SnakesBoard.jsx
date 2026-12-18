@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { HEX, LIGHT } from "../lib/board.js";
 import { Fx, reducedMotion } from "../lib/fx.js";
-import { THEMES, cell, ladderGeometry, snakePath } from "../lib/snakesBoard.js";
+import { THEMES, boardBetween, cell, ladderGeometry, snakePath } from "../lib/snakesBoard.js";
 import { sound } from "../lib/sound.js";
 import { Pawn } from "./Art.jsx";
 import "../snakes.css";
@@ -178,7 +178,8 @@ const TRAY = 1;                    // where tokens wait for their first roll
 const TOKEN = 0.92;
 const HOP_MS = 172;
 const VIA_MS = 1060;
-const PAUSE = 70;                  // a breath between landing and the snake or ladder
+const PAUSE = 70;
+const SHUFFLE_MS = 2700;           // the server waits SHUFFLE_SECONDS (2.9 s) before the next roll                  // a breath between landing and the snake or ladder
 
 /** Width / height of the playable board, for whoever lays it out. */
 export const boardAspect = (board) => (board.w + FRAME * 2) / (board.h + FRAME + TRAY);
@@ -266,6 +267,8 @@ function slide(board, link, start) {
   return { ground, lift, shadow, ms: VIA_MS, points };
 }
 
+const stopTimer = (id) => (id < 0 ? cancelAnimationFrame(-id) : clearTimeout(id));
+
 function play(el, frames, total, opts) {
   return el.animate(frames.map(({ t, ...f }) => ({ ...f, offset: Math.min(1, Math.max(0, t / total)) })), { duration: total, fill: "forwards", ...opts });
 }
@@ -301,7 +304,11 @@ const BoardToken = memo(function BoardToken({ color, name, x, y, scale, z, turn,
  * Playable board. `players`: [{color, name, score, left}]. Give `step` = {key, last} once the dice
  * have settled; the move is played and `onStepDone(key)` is always called exactly once per key.
  */
-export default function SnakesBoard({ board, players, step, onStepDone, turn }) {
+sound.loadCarrom?.();                // the wooden taps are shared with carrom
+
+export default function SnakesBoard({ board: settled, players, step, onStepDone, turn }) {
+  const [between, setBetween] = useState(null);          // the board while its pieces move
+  const board = between || settled;
   const stage = useRef(null), canvas = useRef(null), fx = useRef(null), bulge = useRef(null), heads = useRef([]);
   const els = useRef({}).current;
   const timers = useRef(new Set()).current;
@@ -321,7 +328,7 @@ export default function SnakesBoard({ board, players, step, onStepDone, turn }) 
     fx.current = new Fx(canvas.current, { pool: 260 });
     const ro = new ResizeObserver(() => fx.current.resize());
     ro.observe(canvas.current);
-    return () => { ro.disconnect(); fx.current.destroy(); timers.forEach(clearTimeout); timers.clear(); };
+    return () => { ro.disconnect(); fx.current.destroy(); timers.forEach(stopTimer); timers.clear(); };
   }, [timers]);
 
   useEffect(() => {
@@ -333,13 +340,19 @@ export default function SnakesBoard({ board, players, step, onStepDone, turn }) 
       if (last?.type === "step") setShown((s) => ({ ...s, [last.color]: last.to }));
       done.current?.(key);
     };
-    timers.forEach(clearTimeout);                                     // a newer step replaces an unfinished one
+    timers.forEach(stopTimer);                                        // a newer step replaces an unfinished one
+    setBetween(null);
     timers.clear();
     const at = (ms, fn) => {
       const id = setTimeout(() => { timers.delete(id); fn(); }, ms);
       timers.add(id);
     };
     let total = 0;
+    if (last?.type === "shuffle") {
+      total = document.hidden || reducedMotion() ? 0 : reshuffle(last, at);
+      at(total, () => { setBetween(null); done.current?.(key); });
+      return;
+    }
     try {
       const me = last?.type === "step" ? els[last.color] : null;
       if (me?.root && !document.hidden && !reducedMotion()) total = run(last, me, at);
@@ -354,6 +367,31 @@ export default function SnakesBoard({ board, players, step, onStepDone, turn }) 
   const view = THEMES[board.theme] || THEMES.classic;
   const bottom = (board.corner || "bl")[0] === "b";
 
+  /** Every snake and ladder slides to its new place. Returns how long it takes. */
+  function reshuffle(last, at) {
+    const start = performance.now();
+    const px = (p) => {
+      const unit = fx.current.w / (board.w + FRAME * 2);
+      return [(p.x + FRAME) * unit, (p.y + (bottom ? FRAME : TRAY)) * unit, unit];
+    };
+    const glow = (b, colorOf) => [...b.snakes, ...b.ladders].forEach((l, i) => {
+      const [x, y, u] = px(cell(b, l.from));
+      fx.current.ring(x, y, colorOf(l), u * 1.3, 0.4, 3);
+      if (i % 2 === 0) fx.current.stars(x, y, ["#fff", "#ffd34d", l.color], u * 0.5, 4);
+    });
+    sound.snakes.shuffle(SHUFFLE_MS / 1000);
+    glow(last.old, (l) => l.color);
+    stage.current?.animate([0, -4, 4, -3, 3, 0].map((d) => ({ transform: `translate3d(${d}px,0,0)` })), { duration: 360 });
+    const frame = (now) => {
+      const t = Math.min(1, (now - start) / (SHUFFLE_MS - 200));
+      setBetween(boardBetween(last.old, last.board, Math.max(0, (t - 0.08) / 0.92)));
+      if (t < 1) timers.add(requestAnimationFrame(frame) * -1);
+    };
+    timers.add(requestAnimationFrame(frame) * -1);
+    at(SHUFFLE_MS - 150, () => glow(last.board, () => "#ffd34d"));
+    return SHUFFLE_MS;
+  }
+
   /** Starts everything for one step and returns how long it takes. */
   function run(last, me, at) {
     const goal = board.w * board.h;
@@ -363,7 +401,7 @@ export default function SnakesBoard({ board, players, step, onStepDone, turn }) 
     };
     if (last.stuck || last.cancelled) {
       me.lift.animate([0, -9, 8, -6, 4, 0].map((d) => ({ transform: `translate3d(${d}%,0,0) rotate(${d * 0.7}deg)` })), { duration: 420, easing: "ease-out" });
-      sound.bad();
+      sound.snakes.stuck();
       return 240;                                        // the shake itself may run on into the next turn
     }
     const squares = [];
@@ -391,7 +429,7 @@ export default function SnakesBoard({ board, players, step, onStepDone, turn }) 
 
     squares.forEach((n, i) => at((i + 0.92) * HOP_MS, () => {
       const [x, y, u] = px(cell(board, n));
-      sound.step();
+      sound.snakes.hop();
       fx.current.dust(x, y + u * 0.3, LIGHT[last.color], u);
       if (i === squares.length - 1) fx.current.tile(x, y, HEX[last.color], u);
       if (last.bounce && n === goal) fx.current.ring(x, y, "#ffd34d", u * 1.4, 0.35, 3);
@@ -399,8 +437,7 @@ export default function SnakesBoard({ board, players, step, onStepDone, turn }) 
 
     if (via && last.via === "ladder") {
       at(walk.ms + PAUSE, () => {
-        sound.six();
-        for (let i = 1; i < via.rungs; i += 1) sound.step((i / via.rungs) * ((VIA_MS - 90) / 1000));
+        sound.snakes.climb(via.rungs, (VIA_MS - 90) / 1000);
       });
       const g = ladderGeometry(board, link);
       for (let i = 1; i <= 4; i++) {
@@ -424,7 +461,8 @@ export default function SnakesBoard({ board, players, step, onStepDone, turn }) 
       })), total, { fill: "none" });
       at(bite, () => {
         const [x, y, u] = px(cell(board, last.land));
-        sound.capture();
+        sound.snakes.bite();
+        sound.snakes.slide((VIA_MS - 190) / 1000);
         fx.current.ring(x, y, link.color, u * 2, 0.4, 5);
         fx.current.burst(x, y, [link.color, "#fff", HEX[last.color]], u, 26, 8);
         stage.current?.animate([0, -6, 5, -3, 2, 0].map((d, i) => ({ transform: `translate3d(${d}px,${i % 2 ? d / 2 : -d / 2}px,0)` })), { duration: 280, easing: "ease-out" });
@@ -435,7 +473,7 @@ export default function SnakesBoard({ board, players, step, onStepDone, turn }) 
       at(total - 20, () => {
         const [x, y, u] = px(end);
         const gold = ["#ffd34d", "#fff", HEX[last.color]];
-        sound.home();
+        sound.snakes.finish();
         fx.current.ring(x, y, "#ffd34d", u * 3, 0.6, 5);
         fx.current.stars(x, y, gold, u, 22);
         fx.current.later(220, () => fx.current.firework(x, y, gold, Math.min(20, u * 0.5)));

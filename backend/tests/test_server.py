@@ -3,7 +3,7 @@ import time
 
 from fastapi.testclient import TestClient
 
-from app import rooms
+from app import rooms, snakes
 from app.style import DEFAULT_PREFS
 from app.main import app as asgi_app
 
@@ -286,6 +286,25 @@ def test_carrom_look_is_checked_and_friends_see_only_the_striker():
         finally:
             wa.__exit__(None, None, None)
             wb.__exit__(None, None, None)
+
+
+def test_snakes_board_moves_on_time_and_rolls_wait(monkeypatch):
+    monkeypatch.setattr(snakes, "SHUFFLE_MIN", 1)
+    with TestClient(asgi_app) as client:
+        _, ta = register(client)
+        ws = auth_ws(client, ta)
+        try:
+            ws.send_json({"type": "create", "kind": "snakes", "mode": "bots", "players": 2, "config": {"shuffle": 1},
+                          "rules": {"turn_seconds": 60}})
+            recv_until(ws, "state", lambda m: m["status"] == "playing")
+            # within a second the waiting turn gives way to the move
+            st = recv_until(ws, "state", lambda m: (m["game"]["last"] or {}).get("type") == "shuffle", limit=400)
+            assert st["game"]["board"] == st["game"]["last"]["board"] != st["game"]["last"]["old"]
+            assert st["game"]["shuffle_at"] > time.time() * 1000
+            ws.send_json({"type": "roll"})
+            assert recv_until(ws, "error")["message"] in ("Wait, the board is changing", "Not your turn")
+        finally:
+            ws.__exit__(None, None, None)
 
 
 def test_ice_endpoint_requires_login():

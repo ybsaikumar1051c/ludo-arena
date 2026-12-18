@@ -260,7 +260,10 @@ CHOICES = {
     "ladder": ("normal", "extra"),
     "win": ("places", "first"),                     # play on for every place, or stop at the first finisher
 }
-NUMBERS = {"dice": (1, 1, 2), "sides": (6, 4, 12), "minutes": (0, 0, 60), "best_of": (1, 1, 5)}
+NUMBERS = {"dice": (1, 1, 2), "sides": (6, 4, 12), "minutes": (0, 0, 60), "best_of": (1, 1, 5),
+           "shuffle": (0, 0, 600)}               # seconds between moves of the snakes and ladders, 0 = never
+SHUFFLE_MIN = 15
+SHUFFLE_SECONDS = 2.9                               # how long the move is shown; nobody rolls meanwhile
 
 
 def clean_config(data: dict | None) -> dict:
@@ -274,6 +277,8 @@ def clean_config(data: dict | None) -> dict:
     if cfg["sides"] != 6 and cfg["sides"] < 6:
         cfg["sides"] = 4
     cfg["best_of"] |= 1                             # odd, so someone always wins
+    if cfg["shuffle"]:
+        cfg["shuffle"] = max(SHUFFLE_MIN, cfg["shuffle"])
     cfg["three_cancel"] = bool(data.get("three_cancel", True))
     return cfg
 
@@ -299,6 +304,40 @@ class SnakesGame(TurnGame):
         self.round = 1
         self.finished: list[str] = []               # this round's finishers
         self.ends_at = time.time() + self.config["minutes"] * 60 if self.config["minutes"] else None
+        every = self.config["shuffle"]
+        self.shuffle_at = time.time() + every if every else None
+
+    def shuffle_due(self, now: float | None = None) -> bool:
+        return bool(self.shuffle_at) and not self.over and (now or time.time()) >= self.shuffle_at
+
+    def shuffle(self) -> bool:
+        """Moves every snake and ladder somewhere new. Colours and looks stay with their piece, so it can glide there."""
+        old = self.board
+        self.shuffle_at = time.time() + SHUFFLE_SECONDS + self.config["shuffle"]
+        standing = {p.score for p in self.players.values()}
+        board = None
+        for _ in range(8):                          # nobody should start out standing on a snake's head
+            try:
+                new = random_board({"w": old["w"], "h": old["h"], "snakes": len(old["snakes"]), "ladders": len(old["ladders"]),
+                                    "numbering": old.get("numbering"), "corner": old.get("corner"), "theme": old.get("theme"),
+                                    "seed": self.rng.randrange(10 ** 9)})
+            except GameError:
+                continue
+            board = new
+            if not standing & {i["from"] for i in new["snakes"] + new["ladders"]}:
+                break
+        if board is None or len(board["snakes"]) != len(old["snakes"]) or len(board["ladders"]) != len(old["ladders"]):
+            return False                            # try again next time
+        for key in ("snakes", "ladders"):
+            for mine, was in zip(board[key], old[key]):
+                mine.update(color=was["color"], style=was["style"])
+        board = {k: v for k, v in {**old, **board}.items() if k not in ("seed", "missed")}
+        self.board = board
+        self.snakes = {i["from"]: i["to"] for i in board["snakes"]}
+        self.ladders = {i["from"]: i["to"] for i in board["ladders"]}
+        self.version += 1
+        self.last = {"type": "shuffle", "old": old, "board": board}
+        return True
 
     def out(self, color: str) -> bool:
         return super().out(color) or color in self.finished
@@ -402,6 +441,8 @@ class SnakesGame(TurnGame):
 
     def anim_seconds(self) -> float:
         last = self.last or {}
+        if last.get("type") == "shuffle":
+            return SHUFFLE_SECONDS
         if last.get("type") != "step":
             return 0.5
         steps = last["dice"] if last["land"] != last["from"] or last.get("bounce") else 0
@@ -410,4 +451,5 @@ class SnakesGame(TurnGame):
     def to_dict(self) -> dict:
         return {**super().to_dict(), "dice": self.dice, "faces": self.faces, "board": self.board, "config": self.config,
                 "goal": self.goal, "wins": self.wins, "finished": self.finished, "round": self.round, "skip": sorted(self.skip),
-                "ends_at": int(self.ends_at * 1000) if self.ends_at else None}
+                "ends_at": int(self.ends_at * 1000) if self.ends_at else None,
+                "shuffle_at": int(self.shuffle_at * 1000) if self.shuffle_at else None}

@@ -111,6 +111,15 @@ export function useGameView({ onToast: toastNow }) {
       return;
     }
 
+    if (last.type === "shuffle") {
+      onToast?.("The snakes and ladders are moving!", "info");
+      const end = played(g.version, 6000);
+      update((v) => ({ ...v, step: { key: g.version, last } }));
+      await end;
+      apply(st);
+      return;
+    }
+
     if (last.type === "step") {
       const faces = last.faces || [last.dice];
       sound.roll();
@@ -124,7 +133,7 @@ export function useGameView({ onToast: toastNow }) {
       if (last.stuck) onToast?.(`${who} needs an exact roll`, "info");
       if (last.skip) onToast?.(`${who} misses the next turn`, "warn");
       if (last.via === "snake") event("captured", last.color, { victims: [last.color] });
-      if (last.finished && !g.over) { sound.home(); onToast?.(`${who} finished!`, "good"); }
+      if (last.finished && !g.over) onToast?.(`${who} finished!`, "good");
       if (last.round && !g.over) {
         update((v) => ({ ...v, banner: { round: last.round } }));
         await sleep(2300);

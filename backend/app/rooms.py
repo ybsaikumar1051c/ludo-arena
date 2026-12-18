@@ -111,6 +111,7 @@ class Room:
         self.deadline: float | None = None
         self.autostart_at: float | None = None
         self.anim_delay = 0.0
+        self.hold_until = 0.0                  # snakes: the board is moving, rolls wait
         self.last_active = time.time()
 
     # ------------------------------------------------------------------ seats
@@ -222,6 +223,8 @@ class Room:
 
     # ------------------------------------------------------------- game turns
     def apply_roll(self) -> None:
+        if time.time() < self.hold_until:
+            raise GameError("Wait, the board is changing")
         self.game.roll()
         self.anim_delay = 0.75 if self.kind == "ludo" else self.game.anim_seconds()
 
@@ -264,9 +267,32 @@ class Room:
             else:
                 delay = anim + self.rules.turn_seconds
                 timeout = True
+        shuffle_at = getattr(g, "shuffle_at", None)
+        if shuffle_at and g.phase == "roll" and time.time() + delay >= shuffle_at:
+            # the snakes and ladders move before this turn would be played; the turn starts again after
+            wait = max(anim, shuffle_at - time.time())
+            self.task = asyncio.create_task(self._shuffle(wait, g.version))
+            return
         if timeout:
             self.deadline = time.time() + delay
         self.task = asyncio.create_task(self._auto(delay, g.version, timeout))
+
+    async def _shuffle(self, delay: float, version: int) -> None:
+        try:
+            await asyncio.sleep(delay)
+        except asyncio.CancelledError:
+            return
+        self.task = None
+        g = self.game
+        if not g or g.over or g.version != version:
+            return
+        try:
+            if g.shuffle():
+                self.anim_delay = g.anim_seconds()
+                self.hold_until = time.time() + self.anim_delay
+        except Exception:                        # never let a timer kill the room
+            log.exception("shuffle failed in room %s", self.code)
+        await self.update()
 
     async def _auto(self, delay: float, version: int, timeout: bool) -> None:
         try:

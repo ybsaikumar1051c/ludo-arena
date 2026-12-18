@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import { COLORS, HEX } from "../lib/board.js";
-import { koPoints, CARROM_DEFAULT, CARROM_TYPES, FOUL_TEXT, QUEEN_TEXT, SNAKES_DEFAULT, saveConfig, savedConfig } from "../lib/games.js";
+import { SHUFFLES, shuffleText, koPoints, CARROM_DEFAULT, CARROM_TYPES, FOUL_TEXT, QUEEN_TEXT, SNAKES_DEFAULT, saveConfig, savedConfig } from "../lib/games.js";
 import { sound } from "../lib/sound.js";
 import { Icon } from "./Art.jsx";
 import { GameIcon } from "./GameSwitch.jsx";
@@ -227,6 +227,10 @@ export function SnakesSetup({ mode, board, onBack, onCreate, onLibrary, onClassi
       <Pick label="Match" value={c.best_of} onChange={(v) => set({ best_of: v })} options={[[1, "One game"], [3, "Best of 3"], [5, "Best of 5"]]} />
       {c.best_of === 1 && <Pick label="Game ends" value={c.win} onChange={(v) => set({ win: v })} options={[["places", "When all places are decided"], ["first", "When someone finishes"]]} />}
       <Pick label="Time limit" hint={c.minutes ? "When time is up, the furthest player wins." : ""} value={c.minutes} onChange={(v) => set({ minutes: v })} options={MINUTES} />
+      <Pick label="Moving snakes" hint={c.shuffle ? "Every snake and ladder moves to a new place. Rolls wait while they move." : "Snakes and ladders stay where they are."}
+        value={SHUFFLES.includes(c.shuffle) ? c.shuffle : -1} onChange={(v) => set({ shuffle: v === -1 ? 45 : v })}
+        options={[[0, "Off"], ...SHUFFLES.slice(1).map((s) => [s, `Every ${shuffleText(s)}`]), [-1, "Custom"]]} />
+      {!SHUFFLES.includes(c.shuffle) && <Num label="Move every (seconds)" value={c.shuffle} min={15} max={600} onChange={(v) => set({ shuffle: v })} />}
       {mode !== "local" && <Pick label="Turn timer" hint="Rolls for you when time runs out" value={c.timer} onChange={(v) => set({ timer: v })} options={TIMER} />}
       <Btn className="primary big" onClick={start}>{mode === "online" ? "Create room" : "Start game"}</Btn>
     </Frame>

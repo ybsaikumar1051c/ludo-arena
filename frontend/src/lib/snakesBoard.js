@@ -49,27 +49,49 @@ export function numberAt(board, col, row) {
 
 const r3 = (v) => Math.round(v * 1000) / 1000;
 
+export const snakeWaves = (size) => Math.max(1, Math.round(size / 2.6));
+export const snakeSide = (link) => ((link.from + link.to) % 2 ? 1 : -1);
+
+/**
+ * Every piece on its way from one board to the next, `t` from 0 to 1. Pieces keep their order,
+ * so each one glides to its new place; snakes slither as they go.
+ */
+export function boardBetween(from, to, t) {
+  const e = t * t * (3 - 2 * t);
+  const mix = (p, q) => ({ x: p.x + (q.x - p.x) * e, y: p.y + (q.y - p.y) * e });
+  const move = (key) => to[key].map((link, i) => {
+    const was = from[key][i] || link;
+    const a = mix(cell(from, was.from), cell(to, link.from));
+    const b = mix(cell(from, was.to), cell(to, link.to));
+    if (key === "ladders") return { ...link, a, b };
+    const size = (l) => Math.hypot(cell(to, l.to).x - cell(to, l.from).x, cell(to, l.to).y - cell(to, l.from).y);
+    return { ...link, a, b, waves: snakeWaves(size(was)) + (snakeWaves(size(link)) - snakeWaves(size(was))) * e,
+      side: snakeSide(was) + (snakeSide(link) - snakeSide(was)) * e, phase: Math.sin(t * Math.PI) * 9 };
+  });
+  return { ...to, snakes: move("snakes"), ladders: move("ladders") };
+}
+
 /**
  * The body of a snake from head to tail: a straight line bent by a sine wave that fades at both ends.
  * Returns {points: [{x, y}], d, width, length, head: {x, y, angle}}; the angle points out of the mouth.
  */
 export function snakePath(board, link) {
-  const a = cell(board, link.from);
-  const b = cell(board, link.to);
+  const a = link.a || cell(board, link.from);       // a and b: drawn between squares while the board changes
+  const b = link.b || cell(board, link.to);
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const size = Math.hypot(dx, dy) || 1;
   const nx = -dy / size;
   const ny = dx / size;
-  const waves = Math.max(1, Math.round(size / 2.6));
-  const side = (link.from + link.to) % 2 ? 1 : -1;
+  const waves = link.waves ?? snakeWaves(size);
+  const side = link.side ?? snakeSide(link);
   const swing = Math.min(0.42, 0.12 + size * 0.055) * side;
   const n = Math.max(14, Math.round(size * 9));
   const points = [];
   for (let i = 0; i <= n; i++) {
     const t = i / n;
     const ease = Math.min(1, t * 5, (1 - t) * 4);
-    const off = Math.sin(t * Math.PI * 2 * waves * 0.75) * swing * ease;
+    const off = Math.sin(t * Math.PI * 2 * waves * 0.75 + (link.phase || 0)) * swing * ease;
     points.push({
       x: Math.min(board.w - 0.14, Math.max(0.14, a.x + dx * t + nx * off)),
       y: Math.min(board.h - 0.14, Math.max(0.14, a.y + dy * t + ny * off)),
@@ -94,8 +116,8 @@ export function snakePath(board, link) {
 
 /** Rails and rungs. `rungs` run from the bottom to the top; `at(t)` is the middle of the ladder. */
 export function ladderGeometry(board, link) {
-  const a = cell(board, link.from);
-  const b = cell(board, link.to);
+  const a = link.a || cell(board, link.from);
+  const b = link.b || cell(board, link.to);
   const size = Math.hypot(b.x - a.x, b.y - a.y) || 1;
   const ux = (b.x - a.x) / size;
   const uy = (b.y - a.y) / size;

@@ -8,11 +8,12 @@ const Coin = ({ kind }) => <i className={`coin-dot ${kind}`} aria-hidden />;
 const count = (coins, kind) => coins.filter((c) => c.kind === kind).length;
 
 /** Time left in a match with a time limit. */
-export function Clock({ endsAt, offset }) {
+export function Clock({ endsAt, offset, done, before }) {
   const [, tick] = useState(0);
   useEffect(() => { const id = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(id); }, []);
   const s = Math.max(0, Math.round((endsAt - Date.now() - offset) / 1000));
-  return <span className="clock">{Math.floor(s / 60)}:{String(s % 60).padStart(2, "0")}</span>;
+  if (!s && done) return <span className="clock">{done}</span>;
+  return <span className="clock">{before}{Math.floor(s / 60)}:{String(s % 60).padStart(2, "0")}</span>;
 }
 
 /** Score and coins in a player's panel, where Ludo shows the dice. */

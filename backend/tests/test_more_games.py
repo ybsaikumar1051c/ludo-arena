@@ -1176,3 +1176,28 @@ def test_practice_room(client):
         ws.send_json({"type": "ping"})
         recv_until(ws, "pong")
         assert client.get("/api/history", headers=H(token)).json()["games"] == []
+
+
+# --------------------------------------------------------------- moving snakes and ladders
+def test_shuffle_moves_every_piece_and_keeps_its_look():
+    g = snakes_game(3, shuffle=30)
+    assert g.config["shuffle"] == 30 and g.shuffle_at and not g.shuffle_due()
+    assert snakes.clean_config({"shuffle": 3})["shuffle"] == snakes.SHUFFLE_MIN
+    for c, at in zip(g.order, (27, 4, 0)):
+        g.players[c].score = at
+    old, version = g.board, g.version
+    assert g.shuffle()
+    assert g.version == version + 1 and g.last["type"] == "shuffle" and g.last["old"] is old
+    new = g.board
+    assert check_board(new) and len(new["snakes"]) == 8 and len(new["ladders"]) == 7
+    assert [(s["color"], s["style"]) for s in new["snakes"]] == [(s["color"], s["style"]) for s in old["snakes"]]
+    assert {s["from"] for s in new["snakes"]} != {s["from"] for s in old["snakes"]}
+    assert not {27, 4} & {i["from"] for i in new["snakes"] + new["ladders"]}
+    assert g.snakes == {s["from"]: s["to"] for s in new["snakes"]} and g.anim_seconds() == snakes.SHUFFLE_SECONDS
+    json.dumps(g.to_dict())
+
+
+def test_shuffle_is_off_unless_chosen():
+    g = snakes_game(2)
+    assert g.shuffle_at is None and not g.shuffle_due() and g.to_dict()["shuffle_at"] is None
+
