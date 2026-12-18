@@ -345,18 +345,49 @@ sound.snakes = {
 };
 
 // ---- carrom: the striker sliding along the baseline before the shot
-let slideAt = 0;
-let slideTick = 0;
-/** `moved` is how far it went (0..1 of the baseline): a soft felt rub, faster moves rub louder, with a tiny tick now and then. */
+// One continuous sound, like a striker gliding on a powdered wooden board: a soft, grainy rub with the board's
+// low hollow tone under it. It swells and brightens with speed and fades out as soon as the striker stops.
+let glideNode = null;
+let glideAt = 0;
+let glideStop = 0;
+function glideStart(a) {
+  const len = a.sampleRate * 2;
+  const buf = a.createBuffer(1, len, a.sampleRate);
+  const d = buf.getChannelData(0);
+  let b = 0;
+  for (let i = 0; i < len; i++) {
+    b = b * 0.985 + (Math.random() * 2 - 1) * 0.15;                 // soft, brown-ish rub
+    const grain = Math.random() < 0.004 ? (Math.random() * 2 - 1) * 0.9 : 0;   // a little powder grit
+    d[i] = b * 0.9 + (Math.random() * 2 - 1) * 0.12 + grain;
+  }
+  const src = a.createBufferSource();
+  src.buffer = buf; src.loop = true;
+  const rub = a.createBiquadFilter();
+  rub.type = "lowpass"; rub.frequency.value = 900; rub.Q.value = 0.7;
+  const body = a.createBiquadFilter();                               // the board itself resonating
+  body.type = "peaking"; body.frequency.value = 210; body.Q.value = 2.2; body.gain.value = 9;
+  const g = a.createGain();
+  g.gain.value = 0.0001;
+  src.connect(rub).connect(body).connect(g).connect(a.destination);
+  src.start();
+  glideNode = { a, src, rub, g };
+}
+/** `moved` is how far the striker went since the last call (0..1 of the baseline). */
 sound.slideStriker = (moved = 0.02) => {
-  const now = performance.now();
-  if (now - slideAt < 40) return;
-  slideAt = now;
-  const p = Math.min(1, Math.abs(moved) * 18);
-  hiss(0, 0.07, 0.012 + p * 0.03, 900 + p * 900, 0.9);
-  hiss(0, 0.05, 0.006 + p * 0.012, 3400, 2);
-  slideTick += Math.abs(moved);
-  if (slideTick > 0.06) { slideTick = 0; tone(1500 + Math.random() * 300, 0.018, "triangle", 0.012 + p * 0.015); }
+  safe((a) => {
+    if (!glideNode) glideStart(a);
+    const now = performance.now();
+    const dt = Math.max(16, Math.min(200, now - (glideAt || now - 16)));
+    glideAt = now;
+    const speed = Math.min(1, (Math.abs(moved) / dt) * 260);          // ~1 = a quick flick across
+    const t = a.currentTime;
+    glideNode.g.gain.setTargetAtTime(0.035 + speed * 0.16, t, 0.03);
+    glideNode.rub.frequency.setTargetAtTime(650 + speed * 1700, t, 0.04);
+    clearTimeout(glideStop);
+    glideStop = setTimeout(() => {                                    // stopped moving: let it die away
+      if (glideNode) glideNode.g.gain.setTargetAtTime(0.0001, glideNode.a.currentTime, 0.05);
+    }, 70);
+  });
 };
 
 // ---- three men's morris: wooden pieces set down and slid along carved lines
