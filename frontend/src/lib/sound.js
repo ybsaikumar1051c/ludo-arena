@@ -343,3 +343,28 @@ sound.snakes = {
     marimba(392, seconds - 0.12, 0.08, 0.6);
   },
 };
+
+// ---- carrom: the striker sliding along the baseline before the shot
+let slideAt = 0;
+let slideTick = 0;
+/** `moved` is how far it went (0..1 of the baseline): a soft felt rub, faster moves rub louder, with a tiny tick now and then. */
+sound.slideStriker = (moved = 0.02) => {
+  const now = performance.now();
+  if (now - slideAt < 40) return;
+  slideAt = now;
+  const p = Math.min(1, Math.abs(moved) * 18);
+  hiss(0, 0.07, 0.012 + p * 0.03, 900 + p * 900, 0.9);
+  hiss(0, 0.05, 0.006 + p * 0.012, 3400, 2);
+  slideTick += Math.abs(moved);
+  if (slideTick > 0.06) { slideTick = 0; tone(1500 + Math.random() * 300, 0.018, "triangle", 0.012 + p * 0.015); }
+};
+
+// ---- three men's morris: wooden pieces set down and slid along carved lines
+sound.morris = {
+  place() { tap(0, 0.55, 0.8, 2800); tap(0.05, 0.15, 1.1, 3400); },
+  slide() { hiss(0, 0.32, 0.035, 700, 0.8, 1300); tap(0.34, 0.5, 0.7, 2400); },
+  pick() { tap(0, 0.22, 1.2, 3600); },
+  line() { [0, 2, 4, 7].forEach((n, i) => marimba(PENTA[n + 2], 0.12 + i * 0.1, 0.1, 0.7)); },
+  lose() { marimba(392, 0.1, 0.09, 0.4); marimba(294, 0.3, 0.09, 0.7); },
+  draw() { marimba(523, 0.05, 0.08, 0.4); marimba(523, 0.3, 0.07, 0.5); },
+};

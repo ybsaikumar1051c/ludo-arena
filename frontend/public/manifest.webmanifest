@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Ludo Arena",
-  "short_name": "Ludo Arena",
-  "description": "Play Ludo online with friends: private rooms, teams, voice and chat.",
+  "name": "Games Hub",
+  "short_name": "Games Hub",
+  "description": "Ludo, Carrom, Snakes & Ladders and Three Men's Morris online with friends: private rooms, voice and chat.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

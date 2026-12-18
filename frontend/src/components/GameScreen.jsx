@@ -18,6 +18,7 @@ import { GameIcon } from "./GameSwitch.jsx";
 
 // loaded only when that game is played
 const CarromBoard = lazy(() => import("./CarromBoard.jsx"));
+const MorrisBoard = lazy(() => import("./MorrisBoard.jsx"));
 const SnakesBoard = lazy(() => import("./SnakesBoard.jsx").then(({ default: Inner, boardAspect }) => ({
   // boards aren't always square, and must never be taller than the space for them
   default: (props) => <div style={{ width: `min(100%, calc(var(--board) * ${boardAspect(props.board)}))`, margin: "0 auto" }}><Inner {...props} /></div>,
@@ -194,7 +195,7 @@ function Results({ st, onRematch, onHome }) {
   } else {
     const first = g.ranks[0];
     happy ||= mine.includes(first);
-    title = st.mode !== "local" && mine.includes(first) ? "You win!" : `${byColor[first]?.name} wins!`;
+    title = g.draw ? "It's a draw!" : st.mode !== "local" && mine.includes(first) ? "You win!" : `${byColor[first]?.name} wins!`;
   }
   const quitter = g.last?.type === "forfeit" ? byColor[g.last.color] : null;
   const stillHere = st.players.filter((p) => !p.empty && !p.left).length;
@@ -226,6 +227,7 @@ function Results({ st, onRematch, onHome }) {
               {byColor[c]?.left && <small className="left-tag">left</small>}
               {st.teams && <small className={`team t${byColor[c].team}`}>Team {byColor[c].team ? "B" : "A"}</small>}
               {st.kind === "carrom" && <span className="pts">{byColor[c]?.score} {g.config.match === "knockout" && !koPoints(g.config) ? "coins" : "pts"}</span>}
+              {st.kind === "morris" && <span className="pts">{g.wins[c]} won</span>}
               {st.kind === "snakes" && <span className="pts">{g.config.best_of > 1 ? `${g.wins[c]} won` : byColor[c]?.score === g.goal ? "Finished" : `Square ${byColor[c]?.score}`}</span>}
             </motion.li>
           ))}
@@ -336,6 +338,10 @@ export default function GameScreen({ view, send, onLeave, clockOffset, bubbles, 
                 onShoot={(s) => send({ type: "shoot", ...s })} practice={g.practice}
                 onArrange={(coins) => send({ type: "arrange", coins })} />
             )}
+            {kind === "morris" && g && (
+              <MorrisBoard game={g} step={view.step} canPlay={!!(myTurn && g.phase === "play")} local={st.mode === "local"}
+                turnName={bySlotName(st, g.turn)} onPlay={(m) => send({ type: "morris", ...m })} />
+            )}
             {kind === "snakes" && g && (
               <SnakesBoard board={g.board} players={st.players.filter((p) => !p.empty)} step={view.step} onStepDone={onBoardDone} turn={g.turn} />
             )}
@@ -343,7 +349,7 @@ export default function GameScreen({ view, send, onLeave, clockOffset, bubbles, 
           <AnimatePresence>
             {view.banner?.board && <BoardResult key="b" st={st} board={view.banner.board} carry={g.config.next_board === "carry"} />}
             {view.banner?.round && (
-              <RoundBanner key="r" title={`${bySlotName(st, view.banner.round.winner)} won round ${view.banner.round.n}`}>
+              <RoundBanner key="r" title={view.banner.round.winner ? `${bySlotName(st, view.banner.round.winner)} won round ${view.banner.round.n}` : `Round ${view.banner.round.n} is a draw`}>
                 <p className="rb-points">{Object.entries(view.banner.round.wins).map(([c, n]) => <span key={c}>{bySlotName(st, c)} <b>{n}</b></span>)}</p>
               </RoundBanner>
             )}
@@ -365,7 +371,7 @@ export default function GameScreen({ view, send, onLeave, clockOffset, bubbles, 
             ))}
           </div>
         )}
-        {kind !== "carrom" && <motion.div key={hint} className={`hint ${myTurn ? "mine" : ""}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
+        {kind !== "carrom" && kind !== "morris" && <motion.div key={hint} className={`hint ${myTurn ? "mine" : ""}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
           {hint}
         </motion.div>}
       </div>

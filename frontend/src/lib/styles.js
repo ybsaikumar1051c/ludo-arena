@@ -60,7 +60,7 @@ export const STRIKERS = [
 ];
 
 const KEY = "ludo.prefs";
-const DEFAULT = { dice: "classic", theme: "royal", cboard: "classic", coins: "classic", striker: "classic" };
+const DEFAULT = { dice: "classic", theme: "royal", cboard: "classic", coins: "classic", striker: "classic", mboard: "wood", mpieces: "classic" };
 const listeners = new Set();
 
 function load() {

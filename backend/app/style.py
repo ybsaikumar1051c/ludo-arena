@@ -10,8 +10,10 @@ THEMES = ("royal", "wood", "ocean", "forest", "sunset", "galaxy", "candy", "fest
 CARROM_BOARDS = ("classic", "maple", "walnut", "rosewood", "ocean", "emerald", "royal", "marble", "neon")
 CARROM_COINS = ("classic", "wood", "marble", "gold", "ice", "candy")
 STRIKERS = ("classic", "star", "ruby", "heart", "bolt", "lotus", "emerald", "gold")
-CHOICES = {"dice": DICE_SKINS, "theme": THEMES, "cboard": CARROM_BOARDS, "coins": CARROM_COINS, "striker": STRIKERS}
-DEFAULT_PREFS = {"dice": "classic", "theme": "royal", "cboard": "classic", "coins": "classic", "striker": "classic"}
+MORRIS_BOARDS = ("wood", "slate", "marble", "jade", "parchment", "neon")
+MORRIS_PIECES = ("classic", "stones", "gems", "metal", "candy", "glow")
+CHOICES = {"dice": DICE_SKINS, "theme": THEMES, "cboard": CARROM_BOARDS, "coins": CARROM_COINS, "striker": STRIKERS, "mboard": MORRIS_BOARDS, "mpieces": MORRIS_PIECES}
+DEFAULT_PREFS = {"dice": "classic", "theme": "royal", "cboard": "classic", "coins": "classic", "striker": "classic", "mboard": "wood", "mpieces": "classic"}
 
 REACTIONS = frozenset({
     # funny

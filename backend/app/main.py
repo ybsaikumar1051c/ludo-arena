@@ -42,7 +42,7 @@ async def lifespan(app: FastAPI):
     await db.close()
 
 
-app = FastAPI(title="Ludo Arena", lifespan=lifespan)
+app = FastAPI(title="Games Hub", lifespan=lifespan)
 app.include_router(router)
 
 # When the frontend is hosted elsewhere (e.g. Vercel), list its address(es) here, comma-separated.
@@ -83,5 +83,5 @@ if FRONTEND.is_dir():
 else:
     @app.get("/")
     async def no_build() -> dict:
-        return {"service": "Ludo Arena API", "health": "/api/health",
+        return {"service": "Games Hub API", "health": "/api/health",
                 "note": "No frontend here: it is hosted separately, or run `npm run build` in frontend/."}

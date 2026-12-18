@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { boardPreview, coinsPreview, lookVars, strikerArt } from "../lib/carromArt.js";
 import { CARROM_BOARDS, CARROM_COINS, DICE_SKINS, STRIKERS, THEMES, usePrefs } from "../lib/styles.js";
 import { Icon } from "./Art.jsx";
+import { BoardPreview, MORRIS_BOARDS, MORRIS_PIECES, PiecesPreview } from "./MorrisArt.jsx";
 import { DiePreview } from "./Dice.jsx";
 
 function MiniBoard() {
@@ -32,13 +33,18 @@ const CARROM_TABS = {
   striker: { title: "Striker", list: STRIKERS, look: (id) => <Look px={144} className="small" dep={id} draw={(px) => strikerArt(id, px / 2 - 1)} /> },
 };
 
+const MORRIS_TABS = {
+  mboard: { title: "Board", list: MORRIS_BOARDS, wide: true, look: (id, p) => <BoardPreview id={id} pieces={p.mpieces} /> },
+  mpieces: { title: "Pieces", list: MORRIS_PIECES, look: (id) => <PiecesPreview id={id} /> },
+};
+
 /** Choose how the game looks: dice for the dice games; board, coins and striker for carrom; and the app's theme. */
 export default function StylePicker({ open, onClose, onChange, kind }) {
   const prefs = usePrefs();
   const [picked, setTab] = useState(null);
-  const tabs = kind === "carrom" ? ["cboard", "coins", "striker", "theme"] : ["dice", "theme"];
+  const tabs = kind === "carrom" ? ["cboard", "coins", "striker", "theme"] : kind === "morris" ? ["mboard", "mpieces", "theme"] : ["dice", "theme"];
   const tab = tabs.includes(picked) ? picked : tabs[0];
-  const carrom = CARROM_TABS[tab];
+  const carrom = CARROM_TABS[tab] || MORRIS_TABS[tab];
   // the table, the slider and the coin dots take their colours from here
   useEffect(() => {
     for (const [k, v] of Object.entries(lookVars(prefs))) document.documentElement.style.setProperty(k, v);
@@ -57,7 +63,7 @@ export default function StylePicker({ open, onClose, onChange, kind }) {
             </div>
             <div className="seg">
               {tabs.map((t) => (
-                <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{CARROM_TABS[t]?.title || (t === "dice" ? "Dice" : "Theme")}</button>
+                <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{(CARROM_TABS[t] || MORRIS_TABS[t])?.title || (t === "dice" ? "Dice" : "Theme")}</button>
               ))}
             </div>
             {carrom ? (
@@ -98,7 +104,7 @@ export default function StylePicker({ open, onClose, onChange, kind }) {
                 ))}
               </div>
             )}
-            <p className="muted sp-note">{kind === "carrom" ? "Other players see your striker. Board and coins change only for you." : "Other players see your dice."} Saved to your account.</p>
+            <p className="muted sp-note">{kind === "carrom" ? "Other players see your striker. Board and coins change only for you." : kind === "morris" ? "Board and pieces change only for you." : "Other players see your dice."} Saved to your account.</p>
           </motion.div>
         </motion.div>
       )}

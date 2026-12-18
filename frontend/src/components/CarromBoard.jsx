@@ -665,7 +665,7 @@ export default function CarromBoard({
       {!plan && (
         <div className={`cb-slider${ready ? " on" : ""}${blocked && ready ? " blocked" : ""}`}>
           <input type="range" min="0" max="1" step="0.005" value={pos} disabled={!ready} aria-label="Striker position"
-            onChange={(e) => setPos(Number(e.target.value))} />
+            onChange={(e) => { const v = Number(e.target.value); sound.slideStriker?.(v - pos); setPos(v); }} />
         </div>
       )}
       {practice && (

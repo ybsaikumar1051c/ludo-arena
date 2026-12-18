@@ -3,6 +3,7 @@ export const GAMES = {
   ludo: { title: "Ludo", unit: "Captures" },
   carrom: { title: "Carrom", unit: "Coins" },
   snakes: { title: "Snakes & Ladders", short: "Snakes", unit: "Square" },
+  morris: { title: "Three Men's Morris", short: "Morris", unit: "Wins" },
 };
 
 export function savedGame() {
@@ -91,4 +92,17 @@ export function snakesSummary(c) {
   ].filter(Boolean);
 }
 
-export const summary = (kind, config, teams) => (kind === "carrom" ? carromSummary(config, teams) : kind === "snakes" ? snakesSummary(config) : []);
+// ---------------------------------------------------------------- three men's morris
+export const MORRIS_DEFAULT = { moves: "adjacent", lines: "all", centre: "open", best_of: 1, limit: 40, bots: "medium" };
+
+export function morrisSummary(c) {
+  if (!c) return [];
+  return [
+    c.moves === "anywhere" ? "Jump to any empty point" : "Move along the lines",
+    c.lines === "straight" ? "Diagonals don't count" : "Diagonals count",
+    c.centre === "closed" && "First piece not in the middle",
+    c.best_of > 1 ? `Best of ${c.best_of}` : "One game", `Draw after ${c.limit} moves`,
+  ].filter(Boolean);
+}
+
+export const summary = (kind, config, teams) => (kind === "carrom" ? carromSummary(config, teams) : kind === "snakes" ? snakesSummary(config) : kind === "morris" ? morrisSummary(config) : []);

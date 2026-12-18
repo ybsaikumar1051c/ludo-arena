@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { COLORS, HEX } from "../lib/board.js";
 import { Fx, reducedMotion } from "../lib/fx.js";
 import { Mark, Wordmark } from "./Art.jsx";
+import { GameIcon } from "./GameSwitch.jsx";
+
+const AROUND = [["ludo", "-30vmin", "-26vmin", "-12deg"], ["carrom", "30vmin", "-26vmin", "10deg"], ["snakes", "-32vmin", "30vmin", "8deg"], ["morris", "32vmin", "30vmin", "-10deg"]];
 
 const SEEN = "ludo.intro";
 const IMPACT_MS = 520;       // must match the splash-drop keyframes in styles.css
@@ -12,7 +15,7 @@ export const shouldPlayIntro = () => {
   try { return !sessionStorage.getItem(SEEN) && !reducedMotion(); } catch { return false; }
 };
 
-/** Opening: the die drops in, the screen becomes a giant Ludo board, then the board opens up. */
+/** Opening: four game tiles fly in and lock round the hub, then the four games burst out around it. */
 export default function Splash({ onDone }) {
   const canvas = useRef(null);
   const die = useRef(null);
@@ -32,7 +35,7 @@ export default function Splash({ onDone }) {
       if (drop && (drop.currentTime ?? 0) < IMPACT_MS) { raf = requestAnimationFrame(impact); return; }
       const r = die.current.parentNode.getBoundingClientRect();      // the resting spot, not the squashed die
       const d = die.current;
-      const x = r.left + d.offsetLeft + d.offsetWidth / 2, y = r.top + d.offsetTop + d.offsetHeight * 0.94;
+      const x = r.left + d.offsetLeft + d.offsetWidth / 2, y = r.top + d.offsetTop + d.offsetHeight / 2;
       const unit = Math.min(fx.w, fx.h) / 15;
       fx.ring(x, y, "#fff", unit * 9, 0.6, 8);
       fx.burst(x, y, colors, unit, 60, 15);
@@ -50,7 +53,10 @@ export default function Splash({ onDone }) {
 
   return (
     <div className={`splash ${leaving ? "leaving" : ""}`} onClick={() => setLeaving(true)} role="presentation">
-      {["green", "yellow", "red", "blue"].map((c) => <i key={c} className={`sq sq-${c}`} />)}
+      <i className="sp-rays" /><i className="sp-ring" />
+      <div className="sp-games">
+        {AROUND.map(([k, x, y, r], i) => <span key={k} style={{ "--i": i, "--x": x, "--y": y, "--r": r }}><GameIcon kind={k} /></span>)}
+      </div>
       <canvas ref={canvas} aria-hidden />
       <div className="splash-mid">
         <div className="splash-die" ref={die}><Mark /></div>

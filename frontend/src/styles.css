@@ -677,34 +677,51 @@ button { touch-action: manipulation; }
 @keyframes letter-in { from { transform: translateY(-0.9em) rotate(-14deg) scale(0.4); opacity: 0; } }
 .wm-arena { display: block; font-size: 0.5em; letter-spacing: 0.3em; margin: 0.28em -0.3em 0 0; color: #fff; text-shadow: 0 0.1em 0 #0a1230; animation: rise-in 0.5s ease-out 0.45s backwards; }
 
-/* ---- intro ---- */
-.splash { position: fixed; inset: 0; z-index: 200; overflow: hidden; cursor: pointer; background: #0c1636; animation: splash-floor 0.01s linear 0.5s forwards; }
-@keyframes splash-floor { to { background: #fff; } }
-.splash.leaving { background: transparent !important; animation: none; pointer-events: none; }
+/* ---- intro: four game tiles fly in and lock round the hub, the games burst out around it ---- */
+.splash { position: fixed; inset: 0; z-index: 200; overflow: hidden; cursor: pointer;
+  background: radial-gradient(circle at 50% 45%, #24357a 0%, #0c1636 55%, #060b20 100%); }
+.splash.leaving { background: transparent !important; pointer-events: none; }
 .splash canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.sq { position: absolute; width: calc(50% - 12px); height: calc(50% - 12px); border-radius: 26px; animation: sq-in 0.5s cubic-bezier(0.2, 1.25, 0.4, 1) 0.52s backwards; }
-.sq::after { content: ""; position: absolute; left: 50%; top: 50%; width: min(40vw, 42vh); aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; border: 10px dotted rgba(255,255,255,0.35); }
-.sq-green { left: 0; top: 0; background: var(--green); --x: -105%; --y: -105%; }
-.sq-yellow { right: 0; top: 0; background: var(--yellow); --x: 105%; --y: -105%; }
-.sq-red { left: 0; bottom: 0; background: var(--red); --x: -105%; --y: 105%; }
-.sq-blue { right: 0; bottom: 0; background: var(--blue); --x: 105%; --y: 105%; }
-@keyframes sq-in { from { transform: translate(var(--x), var(--y)); } }
-.leaving .sq { animation: none; transform: translate(var(--x), var(--y)); transition: transform 0.5s cubic-bezier(0.6, 0, 0.8, 0.4); }
+.sp-rays { position: absolute; left: 50%; top: 45%; width: 220vmax; height: 220vmax; translate: -50% -50%; opacity: 0;
+  background: repeating-conic-gradient(from 0deg, rgba(255,255,255,0.07) 0deg 9deg, transparent 9deg 22.5deg);
+  animation: rays-in 0.6s ease-out 0.5s forwards, rays-spin 14s linear infinite; }
+@keyframes rays-in { to { opacity: 1; } }
+@keyframes rays-spin { to { rotate: 360deg; } }
+.leaving .sp-rays { opacity: 0 !important; transition: opacity 0.3s; }
+.sp-ring { position: absolute; left: 50%; top: 45%; width: 10px; height: 10px; translate: -50% -50%; border-radius: 50%; border: 4px solid #fff; opacity: 0;
+  animation: ring-out 0.9s cubic-bezier(0.2, 0.7, 0.3, 1) 0.52s; }
+@keyframes ring-out { 0% { opacity: 0.9; width: 10px; height: 10px; } 100% { opacity: 0; width: 160vmin; height: 160vmin; border-width: 1px; } }
+.sp-games { position: absolute; left: 50%; top: 45%; width: 0; height: 0; }
+.sp-games > span { position: absolute; width: min(15vmin, 76px); left: max(-7.5vmin, -38px); top: max(-7.5vmin, -38px); opacity: 0;
+  animation: game-out 0.7s cubic-bezier(0.2, 1.4, 0.4, 1) forwards; animation-delay: calc(var(--i) * 90ms + 600ms); }
+.sp-games .game-ico { display: block; width: 100%; height: auto; filter: drop-shadow(0 6px 10px rgba(0,0,0,0.4)); animation: game-bob 2.4s ease-in-out infinite; animation-delay: calc(var(--i) * 0.3s); }
+@keyframes game-out { from { opacity: 0; transform: translate(0, 0) scale(0.2) rotate(-90deg); }
+  to { opacity: 1; transform: translate(var(--x), var(--y)) scale(1) rotate(var(--r)); } }
+@keyframes game-bob { 50% { transform: translateY(-8px); } }
+.leaving .sp-games { opacity: 0; transition: opacity 0.3s; }
 .splash-mid { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; transition: transform 0.32s ease-in, opacity 0.32s; }
 .leaving .splash-mid { transform: scale(1.35); opacity: 0; }
-.splash-die { animation: splash-drop 0.95s linear backwards; transform-origin: 50% 100%; }
-.splash-die .mark { width: min(40vmin, 220px); filter: drop-shadow(0 10px 0 rgba(10, 18, 48, 0.35)); }
-/* free fall, squash at 55% (520ms), one smaller bounce, settle */
-@keyframes splash-drop {
-  0% { transform: translateY(-62vh) rotate(-200deg); animation-timing-function: cubic-bezier(0.45, 0.1, 1, 0.75); }
-  55% { transform: translateY(0) rotate(0) scale(1.22, 0.72); animation-timing-function: ease-out; }
-  72% { transform: translateY(-9vh) rotate(0) scale(0.94, 1.08); animation-timing-function: ease-in; }
-  90% { transform: translateY(0) scale(1.1, 0.88); }
+.splash-die { animation: hub-in 0.95s linear backwards; }
+.splash-die .mark { width: min(40vmin, 220px); filter: drop-shadow(0 12px 18px rgba(0, 0, 0, 0.45)); }
+/* the tiles meet at 55% (520ms): a squash, a turn, settle */
+@keyframes hub-in {
+  0% { transform: scale(0.6) rotate(-90deg); opacity: 0; animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.5); }
+  20% { opacity: 1; }
+  55% { transform: scale(1.18) rotate(0); animation-timing-function: ease-out; }
+  72% { transform: scale(0.94) rotate(6deg); }
+  88% { transform: scale(1.04) rotate(-2deg); }
   100% { transform: none; }
 }
+.splash .mark-quad { animation: tile-fly 0.52s cubic-bezier(0.55, 0, 0.85, 0.35) backwards; }
+@keyframes tile-fly { from { transform: translate(var(--dx), var(--dy)) rotate(140deg) scale(0.4); opacity: 0; } 30% { opacity: 1; } }
+.mark-hub { transform-box: fill-box; transform-origin: center; }
+.splash .mark-hub { animation: hub-pop 0.5s cubic-bezier(0.3, 1.8, 0.5, 1) 0.5s backwards; }
+.logo .mark-hub { animation: hub-turn 4.5s ease-in-out infinite; }
+@keyframes hub-pop { from { transform: scale(0) rotate(-180deg); } }
+@keyframes hub-turn { 0%, 70% { transform: none; } 85% { transform: rotate(72deg) scale(1.15); } 100% { transform: rotate(72deg); } }
 .splash .wordmark { font-size: min(17vmin, 92px); margin-top: 14px; }
 .splash .wm-ludo i { animation-delay: calc(var(--i) * 80ms + 780ms); }
-.splash .wm-arena { animation-delay: 1.2s; }
+.splash .wm-arena { animation-delay: 1.2s; letter-spacing: 0.5em; }
 
 /* ---- loading / server starting ---- */
 .screen.loading { gap: 22px; text-align: center; }

@@ -61,7 +61,7 @@ function ModeBoard({ online, onQuick, onPick }) {
 /** Same four ways to play, dressed for the other two games. */
 function GameMenu({ kind, online, onQuick, onPick, onExtra }) {
   const modes = [
-    { id: "bots", title: "Computer", text: kind === "carrom" ? "Easy to hard" : "Play the bots", go: () => onPick("bots") },
+    { id: "bots", title: "Computer", text: kind === "carrom" || kind === "morris" ? "Easy to hard" : "Play the bots", go: () => onPick("bots") },
     { id: "quick", title: "Online", text: "Quick match", go: onQuick, off: !online },
     { id: "online", title: "Friends", text: "Private room", go: () => onPick("online"), off: !online },
     { id: "local", title: "Pass & Play", text: "One device", go: () => onPick("local") },
@@ -76,14 +76,25 @@ function GameMenu({ kind, online, onQuick, onPick, onExtra }) {
           </button>
         ))}
       </nav>
-      <button className="extra-btn" disabled={!online} onClick={() => { sound.click(); onExtra(); }}>
+      {kind !== "morris" && <button className="extra-btn" disabled={!online} onClick={() => { sound.click(); onExtra(); }}>
         <GameIcon kind={kind} /> {kind === "carrom" ? "Practice alone" : "Create and browse boards"}
-      </button>
+      </button>}
+      {kind === "morris" && <p className="muted mm-rules">Place your 3 pieces, then slide them along the lines. First to get 3 in a row wins.</p>}
     </>
   );
 }
 
 function MenuArt({ kind, n }) {
+  if (kind === "morris") {
+    const c = [["#ff3d52", "#ff3d52", "#ff3d52"], ["#ffbf1f", "#ff3d52", "#ffbf1f"], ["#ff3d52", "#ffbf1f", "#ff3d52"], ["#ffbf1f", "#ffbf1f", "#ffbf1f"]][n];
+    const pts = [[[20, 20], [50, 50], [80, 80]], [[20, 50], [50, 50], [80, 50]], [[50, 20], [50, 50], [50, 80]], [[80, 20], [50, 50], [20, 80]]][n];
+    return (
+      <svg viewBox="0 0 100 100" aria-hidden>
+        <path d="M20 20h60v60H20zM50 20v60M20 50h60M20 20l60 60M80 20 20 80" stroke="rgba(255,255,255,0.45)" strokeWidth="4" fill="none" strokeLinecap="round" />
+        {pts.map(([x, y], i) => <g key={i}><circle cx={x} cy={y + 3} r="12" fill="rgba(0,0,0,0.3)" /><circle cx={x} cy={y} r="12" fill={c[i]} /><circle cx={x - 4} cy={y - 4} r="4" fill="rgba(255,255,255,0.5)" /></g>)}
+      </svg>
+    );
+  }
   if (kind === "carrom") {
     const sets = [["#fff4dc", "#e0263f"], ["#fff4dc", "#221f27", "#e0263f"], ["#e0263f", "#fff4dc"], ["#221f27", "#fff4dc"]][n];
     return (

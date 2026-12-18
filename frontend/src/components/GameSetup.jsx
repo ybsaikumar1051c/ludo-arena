@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import { COLORS, HEX } from "../lib/board.js";
-import { SHUFFLES, shuffleText, koPoints, CARROM_DEFAULT, CARROM_TYPES, FOUL_TEXT, QUEEN_TEXT, SNAKES_DEFAULT, saveConfig, savedConfig } from "../lib/games.js";
+import { SHUFFLES, shuffleText, koPoints, CARROM_DEFAULT, CARROM_TYPES, FOUL_TEXT, QUEEN_TEXT, SNAKES_DEFAULT, MORRIS_DEFAULT, saveConfig, savedConfig } from "../lib/games.js";
 import { sound } from "../lib/sound.js";
 import { Icon } from "./Art.jsx";
 import { GameIcon } from "./GameSwitch.jsx";
@@ -232,6 +232,32 @@ export function SnakesSetup({ mode, board, onBack, onCreate, onLibrary, onClassi
         options={[[0, "Off"], ...SHUFFLES.slice(1).map((s) => [s, `Every ${shuffleText(s)}`]), [-1, "Custom"]]} />
       {!SHUFFLES.includes(c.shuffle) && <Num label="Move every (seconds)" value={c.shuffle} min={15} max={600} onChange={(v) => set({ shuffle: v })} />}
       {mode !== "local" && <Pick label="Turn timer" hint="Rolls for you when time runs out" value={c.timer} onChange={(v) => set({ timer: v })} options={TIMER} />}
+      <Btn className="primary big" onClick={start}>{mode === "online" ? "Create room" : "Start game"}</Btn>
+    </Frame>
+  );
+}
+
+export function MorrisSetup({ mode, onBack, onCreate }) {
+  const [c, setC] = useState(() => savedConfig("morris", { ...MORRIS_DEFAULT, timer: 30 }));
+  const [names, setNames] = useState(["", "", "", ""]);
+  const set = (patch) => setC((x) => ({ ...x, ...patch }));
+  const start = () => {
+    saveConfig("morris", c);
+    const { timer, ...config } = c;
+    onCreate({ players: 2, names, config, rules: { turn_seconds: mode === "local" ? 120 : timer } });
+  };
+  return (
+    <Frame kind="morris" mode={mode} onBack={onBack}>
+      <p className="muted mm-rules">2 players, 3 pieces each. Take turns placing them, then slide one along a line to an empty point. Get 3 in a row to win.</p>
+      {mode === "local" && <Names {...{ players: 2, names, setNames }} />}
+      {mode === "bots" && <Pick label="Computer" value={c.bots} onChange={(v) => set({ bots: v })} options={[["easy", "Easy"], ["medium", "Medium"], ["hard", "Hard"]]} />}
+      <h3>Rules</h3>
+      <Pick label="Moving" value={c.moves} onChange={(v) => set({ moves: v })} options={[["adjacent", "Along the lines"], ["anywhere", "Jump to any empty point"]]} />
+      <Toggle label="Diagonal lines count as 3 in a row" value={c.lines === "all"} onChange={(v) => set({ lines: v ? "all" : "straight" })} />
+      <Toggle label="First piece can't go in the middle" value={c.centre === "closed"} onChange={(v) => set({ centre: v ? "closed" : "open" })} />
+      <Pick label="Match" value={c.best_of} onChange={(v) => set({ best_of: v })} options={[[1, "One game"], [3, "Best of 3"], [5, "Best of 5"]]} />
+      <Pick label="Draw after" hint="Moves without a winner" value={c.limit} onChange={(v) => set({ limit: v })} options={[[20, "20 moves"], [40, "40 moves"], [80, "80 moves"], [200, "200 moves"]]} />
+      {mode !== "local" && <Pick label="Turn timer" hint="Moves for you when time runs out" value={c.timer} onChange={(v) => set({ timer: v })} options={TIMER} />}
       <Btn className="primary big" onClick={start}>{mode === "online" ? "Create room" : "Start game"}</Btn>
     </Frame>
   );

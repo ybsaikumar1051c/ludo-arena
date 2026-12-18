@@ -1,4 +1,4 @@
-// Ludo Arena service worker: makes the site installable as an app and loads it fast.
+// Games Hub service worker: makes the site installable as an app and loads it fast.
 // Pages are always fetched fresh (so every deploy shows up right away) and only fall back to
 // the cached copy when offline. Hashed build files and sounds never change, so they come
 // from the cache. The game server (API + live connection) is never touched.

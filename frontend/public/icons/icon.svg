@@ -1,18 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2450c4"/><stop offset="1" stop-color="#0c1636"/></linearGradient></defs>
-  <rect width="100" height="100" fill="url(#bg)"/>
-  <g transform="translate(50 50) scale(0.8) translate(-50 -50)">
-    <path d="M50 10 L84.64 30 L84.64 70 L50 90 L15.36 70 L15.36 30 Z" fill="#fff" stroke="#fff" stroke-width="9" stroke-linejoin="round"/>
-    <path d="M15.36 30 L50 50 L50 90 L15.36 70 Z" fill="#dfe6f7" stroke="#dfe6f7" stroke-width="2" stroke-linejoin="round"/>
-    <path d="M50 50 L84.64 30 L84.64 70 L50 90 Z" fill="#b4c0e0" stroke="#b4c0e0" stroke-width="2" stroke-linejoin="round"/>
-    <g transform="matrix(34.64 20 -34.64 20 50 10)">
-      <rect x="0.06" y="0.06" width="0.36" height="0.36" rx="0.07" fill="#ffbf1f"/><rect x="0.58" y="0.06" width="0.36" height="0.36" rx="0.07" fill="#2a86ff"/>
-      <rect x="0.06" y="0.58" width="0.36" height="0.36" rx="0.07" fill="#12b76a"/><rect x="0.58" y="0.58" width="0.36" height="0.36" rx="0.07" fill="#ff3d52"/>
-      <g fill="#fff"><circle cx="0.24" cy="0.24" r="0.09"/><circle cx="0.76" cy="0.24" r="0.09"/><circle cx="0.24" cy="0.76" r="0.09"/><circle cx="0.76" cy="0.76" r="0.09"/></g>
-    </g>
-    <g fill="#101c42">
-      <g transform="matrix(34.64 20 0 40 15.36 30)"><circle cx="0.26" cy="0.26" r="0.115"/><circle cx="0.5" cy="0.5" r="0.115"/><circle cx="0.74" cy="0.74" r="0.115"/></g>
-      <g transform="matrix(34.64 -20 0 40 50 50)"><circle cx="0.28" cy="0.72" r="0.115"/><circle cx="0.72" cy="0.28" r="0.115"/></g>
-    </g>
-  </g>
+  <defs><radialGradient id="bg" cx="50%" cy="40%" r="75%"><stop offset="0" stop-color="#2d47a8"/><stop offset="1" stop-color="#0c1636"/></radialGradient></defs>
+  <rect width="100" height="100"  fill="url(#bg)"/>
+  <g transform="translate(50 50) scale(0.8) translate(-50 -50)"><rect x="8" y="11" width="40" height="40" rx="11" fill="rgba(6,10,30,0.35)"/><rect x="8" y="8" width="40" height="40" rx="11" fill="#ff3d52"/><rect x="11" y="11" width="34" height="16" rx="8" fill="rgba(255,255,255,0.22)"/><circle cx="21" cy="21" r="3.6" fill="#fff"/><circle cx="35" cy="35" r="3.6" fill="#fff"/><circle cx="21" cy="35" r="3.6" fill="#fff"/><circle cx="35" cy="21" r="3.6" fill="#fff"/><rect x="52" y="11" width="40" height="40" rx="11" fill="rgba(6,10,30,0.35)"/><rect x="52" y="8" width="40" height="40" rx="11" fill="#12b76a"/><rect x="55" y="11" width="34" height="16" rx="8" fill="rgba(255,255,255,0.22)"/><g fill="none" stroke="#fff" stroke-width="3.2"><circle cx="72" cy="28" r="11"/><circle cx="72" cy="28" r="4.5" fill="#fff"/></g><rect x="8" y="55" width="40" height="40" rx="11" fill="rgba(6,10,30,0.35)"/><rect x="8" y="52" width="40" height="40" rx="11" fill="#2a86ff"/><rect x="11" y="55" width="34" height="16" rx="8" fill="rgba(255,255,255,0.22)"/><path d="M17 82c6-14 12 6 18-6s4-12 6-12" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/><rect x="52" y="55" width="40" height="40" rx="11" fill="rgba(6,10,30,0.35)"/><rect x="52" y="52" width="40" height="40" rx="11" fill="#ffbf1f"/><rect x="55" y="55" width="34" height="16" rx="8" fill="rgba(255,255,255,0.22)"/><g stroke="#fff" stroke-width="2.6" fill="none"><path d="M61 61h22v22h-22zM61 61l22 22M83 61l-22 22"/><circle cx="72" cy="72" r="4" fill="#fff"/></g><circle cx="50" cy="50" r="15" fill="#0c1636"/><circle cx="50" cy="50" r="12" fill="#fff"/><path d="M50 41.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z" fill="#ffbf1f"/></g>
 </svg>

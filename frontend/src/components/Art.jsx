@@ -44,30 +44,33 @@ export function Pawn({ color, className = "", crown, children }) {
   );
 }
 
-const QUADS = [["yellow", 0.06, 0.06], ["blue", 0.58, 0.06], ["green", 0.06, 0.58], ["red", 0.58, 0.58]];
+// Four game tiles (dice, carrom, snakes, morris) locked round one hub. (Same drawing as public/icons/icon.svg.)
+const TILES = [
+  { c: "#ff3d52", x: 8, y: 8, dx: -60, dy: -60 },
+  { c: "#12b76a", x: 52, y: 8, dx: 60, dy: -60 },
+  { c: "#2a86ff", x: 8, y: 52, dx: -60, dy: 60 },
+  { c: "#ffbf1f", x: 52, y: 52, dx: 60, dy: 60 },
+];
 
-/** Logo mark: a die whose top face is a Ludo board. (Same drawing as public/icons/icon.svg.) */
+/** Logo mark: four game tiles around a glowing hub. */
 export function Mark({ className = "" }) {
   return (
-    <svg className={`mark ${className}`} viewBox="8 2 84 94" aria-hidden>
-      <path d="M50 10 L84.64 30 L84.64 70 L50 90 L15.36 70 L15.36 30 Z" fill="#fff" stroke="#fff" strokeWidth="9" strokeLinejoin="round" />
-      <path d="M15.36 30 L50 50 L50 90 L15.36 70 Z" fill="#dfe6f7" stroke="#dfe6f7" strokeWidth="2" strokeLinejoin="round" />
-      <path d="M50 50 L84.64 30 L84.64 70 L50 90 Z" fill="#b4c0e0" stroke="#b4c0e0" strokeWidth="2" strokeLinejoin="round" />
-      <g transform="matrix(34.64 20 -34.64 20 50 10)">
-        {QUADS.map(([c, x, y], i) => (
-          <g key={c} className="mark-quad" style={{ "--i": i }}>
-            <rect x={x} y={y} width="0.36" height="0.36" rx="0.07" fill={HEX[c]} />
-            <circle cx={x + 0.18} cy={y + 0.18} r="0.09" fill="#fff" />
-          </g>
-        ))}
-      </g>
-      <g fill="#101c42">
-        <g transform="matrix(34.64 20 0 40 15.36 30)">
-          <circle cx="0.26" cy="0.26" r="0.115" /><circle cx="0.5" cy="0.5" r="0.115" /><circle cx="0.74" cy="0.74" r="0.115" />
+    <svg className={`mark ${className}`} viewBox="0 0 100 100" aria-hidden>
+      {TILES.map((t, i) => (
+        <g key={t.c} className="mark-quad" style={{ "--i": i, "--dx": `${t.dx}px`, "--dy": `${t.dy}px` }}>
+          <rect x={t.x} y={t.y + 3} width="40" height="40" rx="11" fill="rgba(6,10,30,0.35)" />
+          <rect x={t.x} y={t.y} width="40" height="40" rx="11" fill={t.c} />
+          <rect x={t.x + 3} y={t.y + 3} width="34" height="16" rx="8" fill="rgba(255,255,255,0.22)" />
+          {i === 0 && <g fill="#fff">{[[14, 14], [28, 28], [14, 28], [28, 14]].map(([a, b]) => <circle key={`${a}${b}`} cx={t.x + a - 1} cy={t.y + b - 1} r="3.6" />)}</g>}
+          {i === 1 && <g fill="none" stroke="#fff" strokeWidth="3.2"><circle cx={t.x + 20} cy={t.y + 20} r="11" /><circle cx={t.x + 20} cy={t.y + 20} r="4.5" fill="#fff" /></g>}
+          {i === 2 && <path d={`M${t.x + 9} ${t.y + 30}c6-14 12 6 18-6s4-12 6-12`} fill="none" stroke="#fff" strokeWidth="4.5" strokeLinecap="round" />}
+          {i === 3 && <g stroke="#fff" strokeWidth="2.6" fill="none"><path d={`M${t.x + 9} ${t.y + 9}h22v22h-22zM${t.x + 9} ${t.y + 9}l22 22M${t.x + 31} ${t.y + 9}l-22 22`} /><circle cx={t.x + 20} cy={t.y + 20} r="4" fill="#fff" /></g>}
         </g>
-        <g transform="matrix(34.64 -20 0 40 50 50)">
-          <circle cx="0.28" cy="0.72" r="0.115" /><circle cx="0.72" cy="0.28" r="0.115" />
-        </g>
+      ))}
+      <g className="mark-hub">
+        <circle cx="50" cy="50" r="15" fill="#0c1636" />
+        <circle cx="50" cy="50" r="12" fill="#fff" />
+        <path d="M50 41.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z" fill="#ffbf1f" />
       </g>
     </svg>
   );
@@ -75,11 +78,11 @@ export function Mark({ className = "" }) {
 
 export function Wordmark() {
   return (
-    <h1 className="wordmark" aria-label="Ludo Arena">
+    <h1 className="wordmark" aria-label="Games Hub">
       <span className="wm-ludo" aria-hidden>
-        {"LUDO".split("").map((l, i) => <i key={l} style={{ "--i": i, "--c": HEX[COLORS[i]] }}>{l}</i>)}
+        {"GAMES".split("").map((l, i) => <i key={l} style={{ "--i": i, "--c": ["#ff3d52", "#12b76a", "#ffbf1f", "#2a86ff", "#ff7ad9"][i] }}>{l}</i>)}
       </span>
-      <span className="wm-arena" aria-hidden>ARENA</span>
+      <span className="wm-arena" aria-hidden>HUB</span>
     </h1>
   );
 }

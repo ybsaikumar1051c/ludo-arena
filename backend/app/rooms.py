@@ -13,11 +13,12 @@ from typing import Any
 from fastapi import WebSocket
 
 from . import bot
-from . import carrom, snakes
+from . import carrom, morris, snakes
 from .carrom import CarromGame, choose_shot
 from .ice import IceService
 from .style import REACT_COOLDOWN, REACTIONS, clean_prefs, visible_prefs
 from .game import COLORS, HOME, SEATS_BY_COUNT, TEAM_OF, Game, GameError, Player, Rules
+from .morris import MorrisGame
 from .snakes import SnakesGame
 
 log = logging.getLogger("ludo.rooms")
@@ -25,7 +26,8 @@ log = logging.getLogger("ludo.rooms")
 QUICK_FILL_SECONDS = 15          # quick match fills empty seats with bots after this
 ROOM_IDLE_SECONDS = 600          # rooms with nobody connected are dropped after this
 DISCONNECT_FORFEIT_SECONDS = 60  # a player gone this long during a game forfeits it
-KINDS = {"ludo": Game, "carrom": CarromGame, "snakes": SnakesGame}
+KINDS = {"ludo": Game, "carrom": CarromGame, "snakes": SnakesGame, "morris": MorrisGame}
+TWO_PLAYER_KINDS = ("morris",)
 TEAM_KINDS = ("ludo", "carrom")
 MODES = ("online", "quick", "bots", "local", "practice")
 BOT_NAMES = ["Ava", "Kai", "Zoe", "Leo", "Mia", "Raj", "Ivy", "Max", "Noor", "Sam"]
@@ -173,6 +175,8 @@ class Room:
             self.game = SnakesGame(seated, self.rules, config=self.config, board=self.board and self.board["data"])
             if self.board and self.board.get("code") and self.manager.db:
                 asyncio.create_task(self.manager.count_play(self.board["code"]))
+        elif self.kind == "morris":
+            self.game = MorrisGame(seated, self.rules, config=self.config)
         else:
             self.game = Game(seated, self.rules, self.teams)
         self.started_at = datetime.now(timezone.utc)
@@ -211,7 +215,7 @@ class Room:
         rows = []
         for c in self.colors:
             p = self.seats[c]
-            won = (TEAM_OF[c] == g.winner_team) if self.teams else p.rank == 1
+            won = (TEAM_OF[c] == g.winner_team) if self.teams else p.rank == 1 and not getattr(g, "draw", False)
             rows.append({
                 "color": c, "user_id": None if self.mode == "local" else p.user_id,
                 "name": p.name, "is_bot": p.is_bot, "rank": p.rank,
@@ -231,6 +235,14 @@ class Room:
     def apply_shot(self, *shot) -> None:
         self.game.shoot(*shot)
         self.anim_delay = self.game.anim_seconds()
+
+    def apply_morris(self, msg: dict | None = None, skill: str | None = None) -> None:
+        g = self.game
+        if msg is None:
+            g.auto_move(skill)
+        else:
+            g.play(msg.get("to"), msg.get("from"))
+        self.anim_delay = g.anim_seconds()
 
     def apply_move(self, idx: int) -> None:
         last = self.game.move(idx)
@@ -255,6 +267,9 @@ class Room:
             timeout = not auto
         elif g.phase == "aim":
             delay = anim + (self.BOT_AIM_DELAY if auto else self.rules.turn_seconds)
+            timeout = not auto
+        elif g.phase == "play":                  # morris: place or move a piece
+            delay = anim + (self.BOT_MOVE_DELAY + 0.3 if auto else self.rules.turn_seconds)
             timeout = not auto
         else:
             moves = g.legal_moves()
@@ -311,6 +326,9 @@ class Room:
         try:
             if g.phase == "roll":
                 self.apply_roll()
+            elif g.phase == "play":
+                # the computer plays at its level; a player who ran out of time gets a fair move
+                self.apply_morris(skill=None if player.is_bot else "medium")
             elif g.phase == "aim" and timeout:
                 g.pass_turn()                    # too slow: the turn is lost
                 self.anim_delay = g.anim_seconds()
@@ -552,6 +570,10 @@ class Manager:
         elif kind == "snakes":
             config = snakes.clean_config(config)
             board = _board(msg.get("board"), config)
+        elif kind == "morris":
+            config = morris.clean_config(config)
+        if kind in TWO_PLAYER_KINDS:
+            capacity, teams = 2, False
         room = self.create_room(mode, capacity, teams, rules, kind=kind, config=config if kind != "ludo" else None, board=board)
         session = secrets.token_urlsafe(16)
         room.host = session
@@ -597,7 +619,8 @@ class Manager:
                      if r.mode == "quick" and r.kind == kind and r.status == "lobby" and r.free_seats()
                      and not r.session_of_user(conn.user["id"])), None)
         if room is None:
-            room = self.create_room("quick", 4, False, Rules(), public=True, kind=kind)
+            room = self.create_room("quick", 2 if kind in TWO_PLAYER_KINDS else 4, False, Rules(), public=True, kind=kind,
+                                    config=morris.clean_config(None) if kind == "morris" else None)
             room.autostart_at = time.time() + QUICK_FILL_SECONDS
             room.fill_task = asyncio.create_task(self._quick_fill(room))
         session = secrets.token_urlsafe(16)
@@ -736,6 +759,13 @@ class Manager:
         except (TypeError, ValueError):
             raise GameError("Unknown token")
         room.apply_move(idx)
+        await room.update()
+
+    async def on_morris(self, conn: Connection, msg: dict) -> None:
+        room, g, _ = self._my_turn(conn)
+        if room.kind != "morris":
+            raise GameError("This game has no pieces to place")
+        room.apply_morris(msg)
         await room.update()
 
     async def on_shoot(self, conn: Connection, msg: dict) -> None:

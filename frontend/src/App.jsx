@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { AuthScreen, FriendsList, FriendsScreen, HistoryScreen, InviteModal, useFriends } from "./components/Account.jsx";
 import GameScreen from "./components/GameScreen.jsx";
 import { Home, Lobby, Setup } from "./components/Screens.jsx";
-import { CarromSetup, SnakesSetup } from "./components/GameSetup.jsx";
+import { CarromSetup, MorrisSetup, SnakesSetup } from "./components/GameSetup.jsx";
 import { saveGame, savedGame } from "./lib/games.js";
 import VoiceBar from "./components/VoiceBar.jsx";
 import { api, auth } from "./lib/api.js";
@@ -387,6 +387,7 @@ export default function App() {
         {user && screen === "setup" && (() => {
           const common = { mode, onBack: () => setScreen("home"), onCreate: (opts) => send({ type: "create", kind, mode, ...opts }) };
           if (kind === "carrom") return <CarromSetup key="setup-c" {...common} />;
+          if (kind === "morris") return <MorrisSetup key="setup-m" {...common} />;
           if (kind === "snakes") return <SnakesSetup key="setup-s" {...common} board={board} onLibrary={() => setScreen("boards")} onClassic={() => setBoard(null)} />;
           return <Setup key="setup" {...common} />;
         })()}

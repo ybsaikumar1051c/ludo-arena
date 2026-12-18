@@ -111,6 +111,34 @@ export function useGameView({ onToast: toastNow }) {
       return;
     }
 
+    if (last.type === "place" || last.type === "slide") {
+      // show the move on the board as it was, before a new round clears it
+      const board = [...pg.board];
+      if (last.from !== null && last.from !== undefined) board[last.from] = null;
+      board[last.to] = last.color;
+      update((v) => ({ ...v, step: { key: g.version, last, board } }));
+      if (last.type === "place") sound.morris.place(); else sound.morris.slide();
+      await sleep(last.type === "slide" ? 520 : 380);
+      const who = nameOf(st, last.color);
+      if (last.line) {
+        if (st.mode === "local" || st.you.includes(last.color)) sound.morris.line(); else sound.morris.lose();
+        await sleep(1500);
+      } else if (last.draw) {
+        sound.morris.draw();
+        onToast?.("No winner: it's a draw", "info");
+        await sleep(1200);
+      }
+      if (last.blocked) onToast?.(`${nameOf(st, last.blocked)} can't move, so the turn passes`, "info");
+      if (last.round && !g.over) {
+        update((v) => ({ ...v, banner: { round: last.round } }));
+        await sleep(2100);
+      }
+      apply(st);
+      if (g.over) { if (!g.draw) sound.win(); event("over", last.color); }
+      void who;
+      return;
+    }
+
     if (last.type === "shuffle") {
       onToast?.("The snakes and ladders are moving!", "info");
       const end = played(g.version, 6000);

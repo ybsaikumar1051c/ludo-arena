@@ -116,12 +116,18 @@ export default function PlayerPanel({ p, slot, isTurn, isMine, canRoll, onRoll, 
               {[0, 1, 2, 3].map((i) => <i key={i} className={i < p.home ? "on" : ""} />)}
             </span>
           )}
+          {kind === "morris" && game && (
+            <span className="mm-left" style={{ "--c": HEX[p.color] }} title="Pieces still to place">
+              {[0, 1, 2].map((i) => <i key={i} className={i < 3 - game.placed[p.color] ? "" : "off"} />)}
+              {game.config.best_of > 1 && <span className="sq-no"> · {game.wins[p.color]} won</span>}
+            </span>
+          )}
           {kind === "snakes" && <span className="sq-no">{p.score ? `Square ${p.score}` : "Start"}{game?.config.best_of > 1 && ` · ${game.wins[p.color]} won`}</span>}
           {p.away && <span className="away">auto</span>}
         </div>
       </div>
       <div className="dice-slot">
-        {kind === "carrom" ? (game && !game.practice && <CarromPlayer g={game} color={p.color} />) : kind === "snakes" ? (
+        {kind === "morris" ? null : kind === "carrom" ? (game && !game.practice && <CarromPlayer g={game} color={p.color} />) : kind === "snakes" ? (
           <DiceSlot value={value} rolling={rolling} active={isTurn} canRoll={canRoll} onRoll={onRoll} color={HEX[p.color]}
             size={diceSize} skin={p.dice || "classic"} two={game?.config.dice === 2} sides={game?.config.sides} />
         ) : (

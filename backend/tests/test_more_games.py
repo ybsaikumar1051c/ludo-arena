@@ -1201,3 +1201,81 @@ def test_shuffle_is_off_unless_chosen():
     g = snakes_game(2)
     assert g.shuffle_at is None and not g.shuffle_due() and g.to_dict()["shuffle_at"] is None
 
+
+# =============================================================== three men's morris
+from app.morris import MorrisGame, best_move, clean_config as morris_config  # noqa: E402
+
+
+def morris_game(**config):
+    return MorrisGame(players(2), rng=random.Random(1), config=config)
+
+
+def test_morris_place_then_move_and_win_with_a_line():
+    g = morris_game()
+    a, b = g.order
+    for to in (0, 3, 1, 5):                     # a: 0 1, b: 3 5
+        g.play(to)
+    assert g.current == a
+    g.play(8)                                   # a has placed all three
+    g.play(7)
+    with pytest.raises(GameError):
+        g.play(2)                               # everything is placed: placing again is wrong
+    with pytest.raises(GameError):
+        g.play(6, 8)                            # 8 and 6 are not joined by a line
+    g.play(4, 8)                                # along the diagonal to the middle
+    assert g.last["type"] == "slide" and g.current == b
+    g.play(8, 7)
+    g.play(2, 4)                                # 0 1 2: a line
+    assert g.over and g.ranks == [a, b] and g.last["line"] == [0, 1, 2] and not g.draw
+
+
+def test_morris_rules_options():
+    g = morris_game(centre="closed")
+    with pytest.raises(GameError):
+        g.play(4)
+    g = morris_game(lines="straight")
+    for to in (0, 1, 4, 2, 8):
+        g.play(to)
+    assert not g.over                           # a diagonal does not count
+    g = morris_game(moves="anywhere")
+    for to in (0, 3, 1, 5, 6, 7):
+        g.play(to)
+    g.play(2, 6)                                # a jump across the board
+    assert g.over
+    assert morris_config({"best_of": 2, "limit": 3, "moves": "fly"}) == {**morris_config(None), "best_of": 3, "limit": 10}
+
+
+def test_morris_best_of_three_and_draws():
+    g = morris_game(best_of=3, limit=10)
+    a, b = g.order
+    for to in (0, 3, 1, 5, 2):
+        g.play(to)
+    assert not g.over and g.wins[a] == 1 and g.round == 2 and g.current == b and not any(g.board)
+    g = morris_game(limit=10)
+    rng = random.Random(3)
+    while not g.over:
+        g.auto_move("easy" if rng.random() < 0.5 else "medium")
+    assert g.over and (g.draw or g.ranks)
+
+
+def test_morris_computer_takes_a_win_and_blocks_one():
+    view = (0, 0, None, 1, 1, None, None, None, None)
+    assert best_move(view, 0, (2, 2), morris_config(None), False, "hard", random.Random(1)) == (None, 2)
+    assert best_move(view, 1, (2, 2), morris_config(None), False, "hard", random.Random(1)) == (None, 5)
+    view = (0, 0, None, 1, None, None, None, 1, None)   # the second player has no win: block at 2
+    assert best_move(view, 1, (2, 2), morris_config(None), False, "hard", random.Random(1)) == (None, 2)
+
+
+def test_morris_in_a_room_with_the_computer():
+    with TestClient(asgi_app) as client:
+        _, token = register(client)
+        ws = auth_ws(client, token)
+        try:
+            ws.send_json({"type": "create", "kind": "morris", "mode": "bots", "players": 4, "config": {"bots": "easy"}})
+            st = recv_until(ws, "state", lambda m: m["status"] == "playing")
+            assert len(st["players"]) == 2 and st["game"]["board"] == [None] * 9
+            ws.send_json({"type": "morris", "to": 4})
+            st = recv_until(ws, "state", lambda m: m["game"]["board"].count(None) == 7, limit=200)
+            assert st["game"]["board"][4] == "red"
+        finally:
+            ws.__exit__(None, None, None)
