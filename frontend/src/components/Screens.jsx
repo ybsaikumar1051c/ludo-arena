@@ -10,8 +10,6 @@ import Dice from "./Dice.jsx";
 import { PawnLoader } from "./Loading.jsx";
 import { GameIcon, GameSwitch } from "./GameSwitch.jsx";
 import { GAMES, summary } from "../lib/games.js";
-import { lazy, Suspense } from "react";
-const FightLobby = lazy(() => import("./fight/FightSetup.jsx").then((m) => ({ default: m.FightLobby })));
 
 export const screenAnim = {
   initial: { opacity: 0, y: 24 },
@@ -66,8 +64,7 @@ function GameMenu({ kind, online, onQuick, onPick, onExtra }) {
     { id: "bots", title: "Computer", text: kind === "carrom" || kind === "morris" ? "Easy to hard" : "Play the bots", go: () => onPick("bots") },
     { id: "quick", title: "Online", text: "Quick match", go: onQuick, off: !online },
     { id: "online", title: "Friends", text: "Private room", go: () => onPick("online"), off: !online },
-    kind === "fight" ? { id: "practice", title: "Training", text: "Practice moves", go: () => onPick("practice") }
-      : { id: "local", title: "Pass & Play", text: "One device", go: () => onPick("local") },
+    { id: "local", title: "Pass & Play", text: "One device", go: () => onPick("local") },
   ];
   return (
     <>
@@ -79,8 +76,7 @@ function GameMenu({ kind, online, onQuick, onPick, onExtra }) {
           </button>
         ))}
       </nav>
-      {kind === "fight" && <p className="muted mm-rules">Punch, kick, block and dodge in 3D. Fight the computer or a friend.</p>}
-      {kind !== "morris" && kind !== "fight" && <button className="extra-btn" disabled={!online} onClick={() => { sound.click(); onExtra(); }}>
+      {kind !== "morris" && <button className="extra-btn" disabled={!online} onClick={() => { sound.click(); onExtra(); }}>
         <GameIcon kind={kind} /> {kind === "carrom" ? "Practice alone" : "Create and browse boards"}
       </button>}
       {kind === "morris" && <p className="muted mm-rules">Place your 3 pieces, then slide them along the lines. First to get 3 in a row wins.</p>}
@@ -89,15 +85,6 @@ function GameMenu({ kind, online, onQuick, onPick, onExtra }) {
 }
 
 function MenuArt({ kind, n }) {
-  if (kind === "fight") {
-    const arts = [
-      <g key="0"><circle cx="50" cy="34" r="14" fill="#f2c9a0" /><rect x="34" y="50" width="32" height="34" rx="10" fill="#e0263f" /><circle cx="28" cy="58" r="10" fill="#d61f2c" /><circle cx="72" cy="58" r="10" fill="#d61f2c" /></g>,
-      <g key="1"><path d="M20 70l25-25M30 80l25-25M50 70l25-25" stroke="#ffd23f" strokeWidth="7" strokeLinecap="round" /><circle cx="78" cy="30" r="12" fill="#ffd23f" /></g>,
-      <g key="2"><circle cx="34" cy="50" r="17" fill="#d61f2c" /><circle cx="66" cy="50" r="17" fill="#1f4fb8" /><path d="M46 30l8 40" stroke="#fff" strokeWidth="5" strokeLinecap="round" /></g>,
-      <g key="3"><rect x="40" y="20" width="20" height="64" rx="10" fill="#c58a52" /><circle cx="50" cy="30" r="12" fill="#e2b27e" /><path d="M20 50h22M58 50h22" stroke="#fff" strokeWidth="5" strokeLinecap="round" strokeDasharray="4 7" /></g>,
-    ];
-    return <svg viewBox="0 0 100 100" aria-hidden>{arts[n]}</svg>;
-  }
   if (kind === "morris") {
     const c = [["#ff3d52", "#ff3d52", "#ff3d52"], ["#ffbf1f", "#ff3d52", "#ffbf1f"], ["#ff3d52", "#ffbf1f", "#ff3d52"], ["#ffbf1f", "#ffbf1f", "#ffbf1f"]][n];
     const pts = [[[20, 20], [50, 50], [80, 80]], [[20, 50], [50, 50], [80, 50]], [[50, 20], [50, 50], [50, 80]], [[80, 20], [50, 50], [20, 80]]][n];
@@ -249,7 +236,7 @@ export function Setup({ mode, onBack, onCreate }) {
   );
 }
 
-export function Lobby({ st, send, onStart, onAddBot, onRemove, onLeave, clockOffset, toast, friendsSlot, voiceSlot, speaking, chat, onSeat, onReady }) {
+export function Lobby({ st, onStart, onAddBot, onRemove, onLeave, clockOffset, toast, friendsSlot, voiceSlot, speaking, chat, onSeat, onReady }) {
   const rules = summary(st.kind, st.config, st.teams);
   const me = st.players.find((p) => st.you.includes(p.color));
   const link = `${location.origin}/?room=${st.code}`;
@@ -328,8 +315,7 @@ export function Lobby({ st, send, onStart, onAddBot, onRemove, onLeave, clockOff
             {friendsSlot}
           </details>
         )}
-        {st.kind === "fight" && st.mode !== "quick" && <Suspense fallback={null}><FightLobby st={st} send={send} /></Suspense>}
-        {st.mode !== "quick" && st.kind !== "fight" && (st.host ? (
+        {st.mode !== "quick" && (st.host ? (
           <Btn className="primary big" onClick={onStart} disabled={filled < 2 || (st.teams && filled < 4)}>
             Start Game ({filled}/{st.capacity})
           </Btn>
