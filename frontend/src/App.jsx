@@ -2,6 +2,10 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { AnimatePresence, motion } from "framer-motion";
 import { AuthScreen, FriendsList, FriendsScreen, HistoryScreen, InviteModal, useFriends } from "./components/Account.jsx";
 import GameScreen from "./components/GameScreen.jsx";
+import { fightBus } from "./lib/fightBus.js";
+import { savedPick } from "./lib/fightData.js";
+const FightScreen = lazy(() => import("./components/fight/FightScreen.jsx"));
+const FightSetup = lazy(() => import("./components/fight/FightSetup.jsx"));
 import { Home, Lobby, Setup } from "./components/Screens.jsx";
 import { CarromSetup, MorrisSetup, SnakesSetup } from "./components/GameSetup.jsx";
 import { saveGame, savedGame } from "./lib/games.js";
@@ -135,6 +139,9 @@ export default function App() {
       case "joined":
         leaving.current = false;
         saveSession({ code: m.code, session: m.session });
+        break;
+      case "fs":
+        if (!leaving.current) fightBus.emit(m);
         break;
       case "state":
         if (leaving.current) break;                        // sent before the server saw us leave
@@ -376,7 +383,7 @@ export default function App() {
             onPick={(m) => { setMode(m); setScreen("setup"); }}
             kind={kind} onKind={setKind}
             onExtra={() => (kind === "carrom" ? send({ type: "create", kind, mode: "practice" }) : setScreen("boards"))}
-            onQuick={() => send({ type: "quick", kind })}
+            onQuick={() => send({ type: "quick", kind, ...(kind === "fight" ? { pick: savedPick() } : {}) })}
             onJoin={joinRoom} />
         )}
         {user && screen === "friends" && (
@@ -388,6 +395,7 @@ export default function App() {
           const common = { mode, onBack: () => setScreen("home"), onCreate: (opts) => send({ type: "create", kind, mode, ...opts }) };
           if (kind === "carrom") return <CarromSetup key="setup-c" {...common} />;
           if (kind === "morris") return <MorrisSetup key="setup-m" {...common} />;
+          if (kind === "fight") return <Suspense key="setup-f" fallback={null}><FightSetup {...common} /></Suspense>;
           if (kind === "snakes") return <SnakesSetup key="setup-s" {...common} board={board} onLibrary={() => setScreen("boards")} onClassic={() => setBoard(null)} />;
           return <Setup key="setup" {...common} />;
         })()}
@@ -406,7 +414,7 @@ export default function App() {
           </Suspense>
         )}
         {user && screen === "lobby" && st && (
-          <Lobby key="lobby" st={st} clockOffset={clockOffset} toast={toast} speaking={speaking}
+          <Lobby key="lobby" st={st} send={send} clockOffset={clockOffset} toast={toast} speaking={speaking}
             voiceSlot={voiceSlot}
             friendsSlot={<FriendsList data={friends.data} onInvite={sendInvite} invited={invited} compact />}
             onStart={() => send({ type: "start" })}
@@ -415,7 +423,10 @@ export default function App() {
             onRemove={(color) => send({ type: "remove_seat", color })}
             onLeave={requestLeave} chat={roomChat} />
         )}
-        {user && screen === "game" && st?.game && (
+        {user && screen === "game" && st?.game && st.kind === "fight" && (
+          <Suspense key="fight" fallback={null}><FightScreen st={st} send={send} onLeave={requestLeave} chat={roomChat} /></Suspense>
+        )}
+        {user && screen === "game" && st?.game && st.kind !== "fight" && (
           <GameScreen key="game" view={view} onBoardDone={finished} send={send} onLeave={requestLeave}
             clockOffset={clockOffset} bubbles={bubbles} reactions={reactions} onStyle={() => setStyleOpen(true)}
             chat={roomChat}

@@ -7,6 +7,20 @@ import { MorrisIcon } from "./MorrisArt.jsx";
 /** Small flat picture of each game, used wherever a game is named. */
 export function GameIcon({ kind }) {
   if (kind === "morris") return <MorrisIcon />;
+  if (kind === "fight") {
+    return (
+      <svg className="game-ico" viewBox="0 0 48 48" aria-hidden>
+        <defs><linearGradient id="fgbg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#3a1420" /><stop offset="1" stopColor="#120a14" /></linearGradient>
+          <radialGradient id="fgl" cx="35%" cy="30%" r="80%"><stop offset="0" stopColor="#ff7a7a" /><stop offset="0.5" stopColor="#d61f2c" /><stop offset="1" stopColor="#7a0c16" /></radialGradient></defs>
+        <rect x="2" y="2" width="44" height="44" rx="10" fill="url(#fgbg)" />
+        <path d="M8 34l6-4M10 40l7-6M40 14l-6 4M38 8l-7 6" stroke="#ffd23f" strokeWidth="2.4" strokeLinecap="round" />
+        <path d="M15 17c0-5 4-8 9-8h4c5 0 8 4 8 9v6c0 6-4 10-10 10h-3c-5 0-8-3-8-7z" fill="url(#fgl)" stroke="#5c0910" strokeWidth="1.5" />
+        <path d="M16 22c4-1 8-1 12 0" stroke="#5c0910" strokeWidth="1.4" fill="none" />
+        <rect x="17" y="33" width="13" height="7" rx="2" fill="#f4efe6" stroke="#8b8378" strokeWidth="1.2" />
+        <ellipse cx="22" cy="14" rx="4" ry="2" fill="rgba(255,255,255,0.45)" transform="rotate(-15 22 14)" />
+      </svg>
+    );
+  }
   if (kind === "carrom") {
     return (
       <svg className="game-ico" viewBox="0 0 48 48" aria-hidden>

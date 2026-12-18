@@ -13,11 +13,12 @@ from typing import Any
 from fastapi import WebSocket
 
 from . import bot
-from . import carrom, morris, snakes
+from . import carrom, fight, morris, snakes
 from .carrom import CarromGame, choose_shot
 from .ice import IceService
 from .style import REACT_COOLDOWN, REACTIONS, clean_prefs, visible_prefs
 from .game import COLORS, HOME, SEATS_BY_COUNT, TEAM_OF, Game, GameError, Player, Rules
+from .fight import FIGHTERS, WEAPONS, FightGame
 from .morris import MorrisGame
 from .snakes import SnakesGame
 
@@ -26,8 +27,9 @@ log = logging.getLogger("ludo.rooms")
 QUICK_FILL_SECONDS = 15          # quick match fills empty seats with bots after this
 ROOM_IDLE_SECONDS = 600          # rooms with nobody connected are dropped after this
 DISCONNECT_FORFEIT_SECONDS = 60  # a player gone this long during a game forfeits it
-KINDS = {"ludo": Game, "carrom": CarromGame, "snakes": SnakesGame, "morris": MorrisGame}
-TWO_PLAYER_KINDS = ("morris",)
+KINDS = {"ludo": Game, "carrom": CarromGame, "snakes": SnakesGame, "morris": MorrisGame, "fight": FightGame}
+TWO_PLAYER_KINDS = ("morris", "fight")
+IDLE = {"f": 0, "s": 0, "run": False, "cr": False, "bl": False}
 TEAM_KINDS = ("ludo", "carrom")
 MODES = ("online", "quick", "bots", "local", "practice")
 BOT_NAMES = ["Ava", "Kai", "Zoe", "Leo", "Mia", "Raj", "Ivy", "Max", "Noor", "Sam"]
@@ -153,6 +155,10 @@ class Room:
         used = {p.name for p in self.seats.values() if p}
         name = next((n for n in BOT_NAMES if n not in used), "Bot")
         self.seats[color] = Player(color, name, is_bot=True)
+        if self.kind == "fight":
+            rng = secrets.SystemRandom()
+            self.config["picks"][color] = fight.clean_pick({"fighter": rng.choice(list(FIGHTERS)),
+                                                           "weapon": "none" if self.config["weapons"] == "off" else rng.choice(list(WEAPONS))})
         return color
 
     # ---------------------------------------------------------------- lifecycle
@@ -177,6 +183,8 @@ class Room:
                 asyncio.create_task(self.manager.count_play(self.board["code"]))
         elif self.kind == "morris":
             self.game = MorrisGame(seated, self.rules, config=self.config)
+        elif self.kind == "fight":
+            self.game = FightGame(seated, self.rules, config=self.config, training=self.mode == "practice")
         else:
             self.game = Game(seated, self.rules, self.teams)
         self.started_at = datetime.now(timezone.utc)
@@ -256,6 +264,10 @@ class Room:
             self.task = None
         g = self.game
         self.deadline = None
+        if self.kind == "fight":                 # real time: one loop runs the whole match
+            if g and not g.over:
+                self.task = asyncio.create_task(self._fight_loop(g))
+            return
         if not g or g.over or self.mode == "practice":
             return
         player = g.players[g.current]
@@ -343,6 +355,29 @@ class Room:
             log.exception("auto action failed in room %s", self.code)
             return
         await self.update()
+
+    async def _fight_loop(self, g: FightGame) -> None:
+        """Step the fight 30 times a second and send everyone the new positions."""
+        loop = asyncio.get_running_loop()
+        due = loop.time()
+        try:
+            while self.game is g and not g.over:
+                g.step()
+                snap = g.snapshot()
+                await asyncio.gather(*(c.send(snap) for c in list(self.conns.values())))
+                if g.over:
+                    break
+                due += fight.DT
+                wait = due - loop.time()
+                if wait < -0.25:                       # fell far behind (a slow moment): don't rush to catch up
+                    due = loop.time()
+                    wait = 0
+                await asyncio.sleep(max(0.0, wait))
+        except asyncio.CancelledError:
+            return
+        if self.game is g:
+            self.task = None
+            await self.update()
 
     async def update(self) -> None:
         self.last_active = time.time()
@@ -561,9 +596,11 @@ class Manager:
         rules = Rules.from_dict(msg.get("rules"))
         kind = _kind(msg)
         if mode == "practice":
-            if kind != "carrom":
-                raise GameError("Practice is for carrom")
+            if kind not in ("carrom", "fight"):
+                raise GameError("Practice is for carrom and fights")
             capacity, teams = 1, False
+        if kind == "fight" and mode == "local":
+            raise GameError("Fights are played on two devices")
         config, board = msg.get("config"), None
         if kind == "carrom":
             config = carrom.clean_config(config, capacity, teams)
@@ -572,7 +609,9 @@ class Manager:
             board = _board(msg.get("board"), config)
         elif kind == "morris":
             config = morris.clean_config(config)
-        if kind in TWO_PLAYER_KINDS:
+        elif kind == "fight":
+            config = fight.clean_config(config)
+        if kind in TWO_PLAYER_KINDS and mode != "practice":
             capacity, teams = 2, False
         room = self.create_room(mode, capacity, teams, rules, kind=kind, config=config if kind != "ludo" else None, board=board)
         session = secrets.token_urlsafe(16)
@@ -620,11 +659,13 @@ class Manager:
                      and not r.session_of_user(conn.user["id"])), None)
         if room is None:
             room = self.create_room("quick", 2 if kind in TWO_PLAYER_KINDS else 4, False, Rules(), public=True, kind=kind,
-                                    config=morris.clean_config(None) if kind == "morris" else None)
+                                    config=morris.clean_config(None) if kind == "morris" else fight.clean_config(None) if kind == "fight" else None)
             room.autostart_at = time.time() + QUICK_FILL_SECONDS
             room.fill_task = asyncio.create_task(self._quick_fill(room))
         session = secrets.token_urlsafe(16)
-        room.seat_human(session, conn.user)
+        color = room.seat_human(session, conn.user)
+        if kind == "fight":
+            room.config["picks"][color] = fight.clean_pick(msg.get("pick"))
         if room.host is None:
             room.host = session
         await self.attach(conn, room, session)
@@ -797,6 +838,69 @@ class Manager:
     async def on_ready(self, conn: Connection, msg: dict) -> None:
         room = self.require_room(conn)
         (room.ready.add if msg.get("on", True) else room.ready.discard)(conn.session)
+        people = [p for p in room.seats.values() if p and not p.is_bot]
+        if (room.kind == "fight" and room.status == "lobby" and not room.free_seats()
+                and all(p.session in room.ready for p in people)):
+            room.start()                       # both fighters are ready: go
+            await room.update()
+            return
+        await room.broadcast()
+
+    # ------------------------------------------------------------ fights
+    async def on_fin(self, conn: Connection, msg: dict) -> None:
+        """A fighter's controls: stick, run, crouch, block and button presses. No reply: the loop sends positions."""
+        room = self.require_room(conn)
+        g = room.game
+        mine = room.controls(conn.session)
+        if room.kind != "fight" or not g or g.over or not mine:
+            return
+        g.set_input(mine[0], msg)
+
+    async def on_fpick(self, conn: Connection, msg: dict) -> None:
+        """Choose your fighter, weapon and outfit in the lobby."""
+        room = self.require_room(conn)
+        mine = room.controls(conn.session)
+        if room.kind != "fight" or room.status != "lobby" or not mine:
+            raise GameError("You can't change fighters now")
+        pick = fight.clean_pick(msg.get("pick"))
+        if room.config["weapons"] == "off":
+            pick["weapon"] = "none"
+        room.config["picks"][mine[0]] = pick
+        await room.broadcast()
+
+    async def on_fdummy(self, conn: Connection, msg: dict) -> None:
+        """Training: change what the dummy does."""
+        room = self.require_room(conn)
+        g = room.game
+        if room.kind != "fight" or not g or not g.training or msg.get("dummy") not in fight.CHOICES["dummy"]:
+            raise GameError("Only in training")
+        g.config["dummy"] = msg["dummy"]
+        g.bots["yellow"].dummy = msg["dummy"]
+
+    async def on_to_lobby(self, conn: Connection, msg: dict) -> None:
+        """After a fight with friends: back to the room to change fighters, then ready up again."""
+        room = self.require_room(conn)
+        if room.mode != "online" or room.status != "finished" or not room.controls(conn.session):
+            raise GameError("Not now")
+        present = self._present(room)
+        room.colors = [c for c in SEATS_BY_COUNT[room.capacity]]
+        room.seats = {c: present.get(c) for c in room.colors}
+        for p in room.seats.values():
+            if p:
+                p.reset()
+        room.game = None
+        room.ready.clear()
+        room.again.clear()
+        await room.broadcast()
+
+    async def on_fconfig(self, conn: Connection, msg: dict) -> None:
+        """The host picks the arena and match settings in the lobby."""
+        room = self._host_lobby(conn)
+        if room.kind != "fight":
+            raise GameError("Not a fight")
+        picks = room.config["picks"]
+        room.config = fight.clean_config({**room.config, **(msg.get("config") if isinstance(msg.get("config"), dict) else {}), "picks": picks})
+        room.ready.clear()                      # settings changed: everyone confirms again
         await room.broadcast()
 
     def _speaker(self, conn: Connection) -> tuple[Room, str] | None:
@@ -973,6 +1077,8 @@ class Manager:
         room.voice.pop(session, None)
         for c in room.controls(session):
             room.seats[c].connected = False
+            if room.kind == "fight" and room.game and not room.game.over:
+                room.game.set_input(c, IDLE)    # a dropped fighter stands still until they are back
         room.last_active = time.time()
         if room.status == "playing" and room.mode != "local":
             old = room.forfeit_tasks.pop(session, None)

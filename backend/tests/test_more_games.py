@@ -1279,3 +1279,152 @@ def test_morris_in_a_room_with_the_computer():
             assert st["game"]["board"][4] == "red"
         finally:
             ws.__exit__(None, None, None)
+
+
+# =============================================================== fight
+from app import fight as fightmod  # noqa: E402
+from app.fight import FightGame  # noqa: E402
+
+
+def fight_game(**config):
+    a, b = Player("red", "A"), Player("yellow", "B")
+    g = FightGame([a, b], rng=random.Random(2), config=config)
+    g.phase = "fight"
+    g.f["red"].x, g.f["yellow"].x = -0.45, 0.45
+    return g
+
+
+def press(g, c, a=None, **inp):
+    g.set_input(c, {"f": 0, "s": 0, "run": False, "cr": False, "bl": False, **inp, **({"a": a} if a else {})})
+
+
+def run_ticks(g, n):
+    ev = []
+    for _ in range(n):
+        ev += g.step()
+    return ev
+
+
+def test_fight_jab_hits_the_head_and_costs_stamina():
+    g = fight_game()
+    press(g, "red", "punch")
+    ev = run_ticks(g, 8)
+    hit = next(e for e in ev if e["k"] == "hit")
+    assert hit["mv"] == "jab" and hit["c"] == "yellow" and hit["part"] in ("head", "chest")
+    y = g.f["yellow"]
+    assert y.hp < 100 and y.parts[hit["part"]] < fightmod.PART_HP[hit["part"]]
+    assert g.f["red"].stats["hits"] == 1 and g.f["red"].stamina < 100
+
+
+def test_fight_guard_duck_jump_and_parry():
+    g = fight_game()
+    g.f["yellow"].guard_age = 50
+    press(g, "yellow", bl=True)
+    g.f["yellow"].guard_age = 50                 # an old guard: blocks, no parry
+    press(g, "red", "kick")
+    ev = run_ticks(g, 14)
+    assert any(e["k"] == "block" for e in ev) and g.f["yellow"].hp > 99
+    g = fight_game()
+    press(g, "yellow", cr=True)
+    press(g, "red", "kick", f=1)                  # roundhouse is high: ducking makes it miss
+    ev = run_ticks(g, 16)
+    assert any(e["k"] == "miss" and e["why"] == "duck" for e in ev)
+    g = fight_game()
+    press(g, "red", "kick", cr=True)              # low kick
+    press(g, "yellow", "jump")
+    ev = run_ticks(g, 12)
+    assert any(e["k"] == "miss" and e["why"] == "jump" for e in ev)
+    g = fight_game()
+    press(g, "red", "punch")
+    run_ticks(g, 2)
+    press(g, "yellow", bl=True)                   # a guard raised just in time parries
+    ev = run_ticks(g, 6)
+    assert any(e["k"] == "parry" for e in ev) and g.f["red"].state == "stun"
+
+
+def test_fight_hurt_legs_slow_you_and_a_knockout_wins_the_round():
+    g = fight_game(rounds=1)
+    y = g.f["yellow"]
+    fast = y.foot_speed()
+    y.parts["lleg"] = y.parts["rleg"] = 0
+    assert y.foot_speed() < fast * 0.7
+    y.hp = 3
+    press(g, "red", "heavy")
+    run_ticks(g, 20)
+    assert g.over and g.ranks[0] == "red" and not g.draw
+
+
+def test_fight_round_on_time_and_clean_config():
+    g = fight_game(rounds=3, seconds=30)
+    g.f["yellow"].hp = 80
+    g.clock = 1
+    ev = run_ticks(g, 1)
+    assert any(e["k"] == "round" and e["winner"] == "red" for e in ev) and g.phase == "roundend" and g.wins["red"] == 1
+    run_ticks(g, int(3.3 * fightmod.TICK))
+    assert g.round == 2 and g.f["yellow"].hp == 100
+    cfg = fightmod.clean_config({"rounds": 4, "seconds": 5, "arena": "moon", "weapons": "off",
+                                 "picks": {"red": {"fighter": "brock", "weapon": "sword", "look": {"top": "#ff0000", "shoes": "red"}}}})
+    assert cfg["rounds"] == 5 and cfg["seconds"] == 30 and cfg["arena"] == "ring"
+    assert cfg["picks"]["red"] == {"fighter": "brock", "weapon": "none", "look": {"top": "#ff0000"}}
+
+
+def test_fight_bots_finish_a_match():
+    a, b = Player("red", "A", is_bot=True), Player("yellow", "B", is_bot=True)
+    g = FightGame([a, b], rng=random.Random(5), config={"level": "hard", "seconds": 30})
+    for _ in range(40 * 60 * fightmod.TICK):
+        g.step()
+        if g.over:
+            break
+    assert g.over and (g.draw or g.ranks)
+
+
+def test_fight_rooms_bots_and_training():
+    with TestClient(asgi_app) as client:
+        _, token = register(client)
+        ws = auth_ws(client, token)
+        try:
+            ws.send_json({"type": "create", "kind": "fight", "mode": "bots",
+                          "config": {"level": "easy", "picks": {"red": {"fighter": "mira", "weapon": "staff"}}}})
+            st = recv_until(ws, "state", lambda m: m["status"] == "playing")
+            assert st["game"]["config"]["picks"]["red"]["weapon"] == "staff" and len(st["players"]) == 2
+            snap = recv_until(ws, "fs", lambda m: m["ph"] == "fight", limit=400)
+            assert set(snap["f"]) == {"red", "yellow"}
+            ws.send_json({"type": "fin", "f": 1, "s": 0, "run": True})
+            x0 = snap["f"]["red"][0]
+            snap = recv_until(ws, "fs", lambda m: m["f"]["red"][0] > x0 + 0.2, limit=200)
+            ws.send_json({"type": "leave"})
+            recv_until(ws, "left", lambda m: True, limit=400)
+            ws.send_json({"type": "create", "kind": "fight", "mode": "practice", "config": {"dummy": "guard"}})
+            st = recv_until(ws, "state", lambda m: m["status"] == "playing", limit=400)
+            assert st["game"]["training"] and len(st["players"]) == 1
+        finally:
+            ws.__exit__(None, None, None)
+
+
+def test_fight_private_room_picks_ready_and_back_to_lobby():
+    with TestClient(asgi_app) as client:
+        _, t1 = register(client)
+        _, t2 = register(client)
+        a, b = auth_ws(client, t1), auth_ws(client, t2)
+        try:
+            a.send_json({"type": "create", "kind": "fight", "mode": "online", "config": {"arena": "dojo"}})
+            st = recv_until(a, "state", lambda m: m["status"] == "lobby")
+            code = st["code"]
+            b.send_json({"type": "join", "code": code})
+            recv_until(b, "state", lambda m: len([p for p in m["players"] if not p.get("empty")]) == 2)
+            b.send_json({"type": "fpick", "pick": {"fighter": "diego", "weapon": "shield"}})
+            recv_until(b, "state", lambda m: m["config"]["picks"]["yellow"]["fighter"] == "diego")
+            a.send_json({"type": "fconfig", "config": {"rounds": 1, "seconds": 30}})
+            recv_until(a, "state", lambda m: m["config"]["rounds"] == 1 and m["config"]["arena"] == "dojo")
+            a.send_json({"type": "ready"})
+            recv_until(a, "state", lambda m: any(p.get("ready") for p in m["players"]))
+            b.send_json({"type": "ready"})
+            st = recv_until(a, "state", lambda m: m["status"] == "playing", limit=400)
+            assert st["game"]["config"]["picks"]["yellow"]["weapon"] == "shield"
+            b.send_json({"type": "fin", "f": 1})
+            b.send_json({"type": "leave"})
+            st = recv_until(a, "state", lambda m: m["status"] == "finished", limit=2000)
+            assert st["game"]["ranks"][0] == "red"
+        finally:
+            a.__exit__(None, None, None)
+            b.__exit__(None, None, None)

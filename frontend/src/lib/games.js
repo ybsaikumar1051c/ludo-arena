@@ -1,9 +1,12 @@
-// The three games of the app and how their settings read in words.
+import { fightSummary } from "./fightData.js";
+
+// The games of the app and how their settings read in words.
 export const GAMES = {
   ludo: { title: "Ludo", unit: "Captures" },
   carrom: { title: "Carrom", unit: "Coins" },
   snakes: { title: "Snakes & Ladders", short: "Snakes", unit: "Square" },
   morris: { title: "Three Men's Morris", short: "Morris", unit: "Wins" },
+  fight: { title: "Fight Arena", short: "Fight", unit: "Wins" },
 };
 
 export function savedGame() {
@@ -105,4 +108,4 @@ export function morrisSummary(c) {
   ].filter(Boolean);
 }
 
-export const summary = (kind, config, teams) => (kind === "carrom" ? carromSummary(config, teams) : kind === "snakes" ? snakesSummary(config) : kind === "morris" ? morrisSummary(config) : []);
+export const summary = (kind, config, teams) => (kind === "carrom" ? carromSummary(config, teams) : kind === "snakes" ? snakesSummary(config) : kind === "morris" ? morrisSummary(config) : kind === "fight" ? fightSummary(config) : []);

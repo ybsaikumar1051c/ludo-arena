@@ -4,7 +4,7 @@ import { Fx, reducedMotion } from "../lib/fx.js";
 import { Mark, Wordmark } from "./Art.jsx";
 import { GameIcon } from "./GameSwitch.jsx";
 
-const AROUND = [["ludo", "-30vmin", "-26vmin", "-12deg"], ["carrom", "30vmin", "-26vmin", "10deg"], ["snakes", "-32vmin", "30vmin", "8deg"], ["morris", "32vmin", "30vmin", "-10deg"]];
+const AROUND = [["ludo", "-30vmin", "-26vmin", "-12deg"], ["carrom", "30vmin", "-26vmin", "10deg"], ["snakes", "-32vmin", "30vmin", "8deg"], ["morris", "32vmin", "30vmin", "-10deg"], ["fight", "0vmin", "44vmin", "0deg"]];
 
 const SEEN = "ludo.intro";
 const IMPACT_MS = 520;       // must match the splash-drop keyframes in styles.css
