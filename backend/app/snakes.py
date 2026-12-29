@@ -252,6 +252,22 @@ def random_board(options: dict | None = None) -> dict:
     return {**best[1], "seed": seed, "missed": best[2]}
 
 
+def _nearest(board: dict, old: list[dict], new: list[dict]) -> list[dict]:
+    """`new` reordered so that each old piece is followed by the new one closest to it."""
+    def far(a, b):
+        (ax, ay), (bx, by) = cell(board, a["from"]), cell(board, b["from"])
+        (cx, cy), (dx, dy) = cell(board, a["to"]), cell(board, b["to"])
+        return (ax - bx) ** 2 + (ay - by) ** 2 + (cx - dx) ** 2 + (cy - dy) ** 2
+    pairs = sorted((far(a, b), i, j) for i, a in enumerate(old) for j, b in enumerate(new))
+    got, used, out = set(), set(), [None] * len(old)
+    for _, i, j in pairs:
+        if i not in got and j not in used:
+            got.add(i)
+            used.add(j)
+            out[i] = new[j]
+    return [x for x in out if x is not None] + [b for j, b in enumerate(new) if j not in used]
+
+
 # ------------------------------------------------------------------ rules
 CHOICES = {
     "finish": ("exact", "pass", "bounce"),
@@ -259,9 +275,11 @@ CHOICES = {
     "snake": ("normal", "skip"),                    # skip = also miss the next turn
     "ladder": ("normal", "extra"),
     "win": ("places", "first"),                     # play on for every place, or stop at the first finisher
+    "change": ("move", "board"),                    # on the timer: the pieces move, or a whole new board comes
 }
 NUMBERS = {"dice": (1, 1, 2), "sides": (6, 4, 12), "minutes": (0, 0, 60), "best_of": (1, 1, 5),
-           "shuffle": (0, 0, 600)}               # seconds between moves of the snakes and ladders, 0 = never
+           "shuffle": (0, 0, 600),               # seconds between moves of the snakes and ladders, 0 = never
+           "pieces": (1, 1, 4)}                  # pawns each player brings home
 SHUFFLE_MIN = 15
 SHUFFLE_SECONDS = 2.9                               # how long the move is shown; nobody rolls meanwhile
 
@@ -280,6 +298,9 @@ def clean_config(data: dict | None) -> dict:
     if cfg["shuffle"]:
         cfg["shuffle"] = max(SHUFFLE_MIN, cfg["shuffle"])
     cfg["three_cancel"] = bool(data.get("three_cancel", True))
+    themes = data.get("themes")
+    themes = [t for t in THEMES if isinstance(themes, list) and t in themes]
+    cfg["themes"] = themes if len(themes) >= 2 else list(THEMES)     # the boards a "board" change goes through
     return cfg
 
 
@@ -296,8 +317,12 @@ class SnakesGame(TurnGame):
         self.goal = self.board["w"] * self.board["h"]
         self.snakes = {i["from"]: i["to"] for i in self.board["snakes"]}
         self.ladders = {i["from"]: i["to"] for i in self.board["ladders"]}
+        self.pieces = {c: [0] * self.config["pieces"] for c in self.order}     # each pawn's square
+        for c in self.order:
+            self.players[c].score = 0
         self.dice: int | None = None
         self.faces: list[int] = []
+        self.again = False                          # the roll waiting for a pawn to be picked gives another roll
         self.run_of_sixes = 0
         self.skip: set[str] = set()
         self.wins = {c: 0 for c in self.order}
@@ -307,49 +332,95 @@ class SnakesGame(TurnGame):
         every = self.config["shuffle"]
         self.shuffle_at = time.time() + every if every else None
 
+    # ------------------------------------------------------------ the board changes
     def shuffle_due(self, now: float | None = None) -> bool:
         return bool(self.shuffle_at) and not self.over and (now or time.time()) >= self.shuffle_at
 
     def shuffle(self) -> bool:
-        """Moves every snake and ladder somewhere new. Colours and looks stay with their piece, so it can glide there."""
+        """Moves every snake and ladder somewhere new, or brings a whole new board ("change": "board").
+        Each piece keeps its colour and look and goes to the new place nearest its old one, so it glides
+        a short way; pieces never cross and nobody is left standing on a snake or ladder."""
         old = self.board
         self.shuffle_at = time.time() + SHUFFLE_SECONDS + self.config["shuffle"]
-        standing = {p.score for p in self.players.values()}
+        whole = self.config["change"] == "board"
+        theme = old.get("theme")
+        if whole:
+            themes = self.config["themes"]
+            theme = themes[(themes.index(theme) + 1) % len(themes)] if theme in themes else themes[0]
+        standing = {n for squares in self.pieces.values() for n in squares}
         board = None
-        for _ in range(8):                          # nobody should start out standing on a snake's head
+        for _ in range(8):
             try:
                 new = random_board({"w": old["w"], "h": old["h"], "snakes": len(old["snakes"]), "ladders": len(old["ladders"]),
-                                    "numbering": old.get("numbering"), "corner": old.get("corner"), "theme": old.get("theme"),
+                                    "numbering": old.get("numbering"), "corner": old.get("corner"), "theme": theme,
+                                    "no_cross": True, "level": "random" if whole else "balanced",
                                     "seed": self.rng.randrange(10 ** 9)})
             except GameError:
+                continue
+            if len(new["snakes"]) != len(old["snakes"]) or len(new["ladders"]) != len(old["ladders"]):
                 continue
             board = new
             if not standing & {i["from"] for i in new["snakes"] + new["ladders"]}:
                 break
-        if board is None or len(board["snakes"]) != len(old["snakes"]) or len(board["ladders"]) != len(old["ladders"]):
+        if board is None:
             return False                            # try again next time
         for key in ("snakes", "ladders"):
+            board[key] = _nearest(old, old[key], board[key])
             for mine, was in zip(board[key], old[key]):
-                mine.update(color=was["color"], style=was["style"])
+                if whole:
+                    mine.update(style=was["style"] if key == "ladders" and theme == old.get("theme") else mine["style"])
+                else:
+                    mine.update(color=was["color"], style=was["style"])
         board = {k: v for k, v in {**old, **board}.items() if k not in ("seed", "missed")}
         self.board = board
         self.snakes = {i["from"]: i["to"] for i in board["snakes"]}
         self.ladders = {i["from"]: i["to"] for i in board["ladders"]}
         self.version += 1
-        self.last = {"type": "shuffle", "old": old, "board": board}
+        self.last = {"type": "shuffle", "old": old, "board": board, "change": self.config["change"]}
         return True
 
+    # ------------------------------------------------------------ pawns
     def out(self, color: str) -> bool:
         return super().out(color) or color in self.finished
 
+    def _sync(self, c: str) -> None:
+        """A player's score: their square, or with several pawns all their squares added up."""
+        self.players[c].score = sum(self.pieces[c])
+
+    def _outcome(self, start: int, d: int) -> dict | None:
+        """Where a pawn on `start` ends up after `d`; None when it can't move (needs an exact roll)."""
+        if start >= self.goal:
+            return None
+        land, bounce = start + d, False
+        if land > self.goal:
+            if self.config["finish"] == "pass":
+                land = self.goal
+            elif self.config["finish"] == "bounce":
+                land, bounce = self.goal - (land - self.goal), True
+            else:
+                return None
+        to, via = land, None
+        if land in self.ladders:
+            to, via = self.ladders[land], "ladder"
+        elif land in self.snakes:
+            to, via = self.snakes[land], "snake"
+        return {"land": land, "to": to, "via": via, "bounce": bounce}
+
+    def move_options(self) -> list[int]:
+        """The pawns the player may move with the waiting roll."""
+        if self.phase != "move" or self.dice is None:
+            return []
+        return [i for i, n in enumerate(self.pieces[self.current]) if self._outcome(n, self.dice)]
+
     def roll(self, value: int | None = None) -> int:
-        """Rolls and moves: there is never a choice to make."""
+        """Rolls. With one pawn, or when every pawn would do the same, it moves at once; otherwise the player picks."""
         if self.phase != "roll":
             raise GameError("You can't roll now")
         cfg, c = self.config, self.current
-        player = self.players[c]
-        start, sides = player.score, cfg["sides"]
-        faces = [self.rng.randint(1, sides) for _ in range(dice_count(cfg, self.goal, start))]
+        mine = self.pieces[c]
+        lead = min((n for n in mine if n < self.goal), default=self.goal)
+        sides = cfg["sides"]
+        faces = [self.rng.randint(1, sides) for _ in range(dice_count(cfg, self.goal, lead))]
         if value and 1 <= value <= sides * len(faces):
             faces = [value] if len(faces) == 1 else [value // 2, value - value // 2]
         d = sum(faces)
@@ -357,44 +428,76 @@ class SnakesGame(TurnGame):
         self.version += 1
         special = faces == [sides] if len(faces) == 1 else faces[0] == faces[1]
         self.run_of_sixes = self.run_of_sixes + 1 if special else 0
-        last = self.last = {"type": "step", "color": c, "dice": d, "faces": faces, "from": start, "land": start,
-                            "to": start, "via": None}
+        idx = mine.index(lead) if lead in mine else 0
+        self.last = {"type": "step", "color": c, "dice": d, "faces": faces, "piece": idx, "from": lead, "land": lead,
+                     "to": lead, "via": None}
         again = special and cfg["extra"] == "max"
         if again and cfg["three_cancel"] and self.run_of_sixes >= 3:
-            last["cancelled"] = True
-            again = False
+            self.last["cancelled"] = True
+            self._end_turn(False)
+            return d
+        movable = [i for i, n in enumerate(mine) if self._outcome(n, d)]
+        if len({mine[i] for i in movable}) > 1:
+            self.phase, self.again = "move", again
+            self.last = {"type": "pick", "color": c, "dice": d, "faces": faces, "options": movable}
+            return d
+        self._play(movable[0] if movable else idx, d, again)
+        return d
+
+    def move(self, idx) -> dict:
+        """Moves the picked pawn with the waiting roll."""
+        if self.phase != "move":
+            raise GameError("Roll first")
+        if isinstance(idx, bool) or not isinstance(idx, int) or idx not in self.move_options():
+            raise GameError("That pawn can't move")
+        self.version += 1
+        self.last = {"type": "step", "color": self.current, "dice": self.dice, "faces": self.faces, "picked": True}
+        self.phase = "roll"
+        self._play(idx, self.dice, self.again)
+        return self.last
+
+    def auto_move(self) -> dict:
+        """For the computer and for a player out of time: finish, climb, or take the biggest step; never a snake if avoidable."""
+        mine, d = self.pieces[self.current], self.dice
+
+        def value(i):
+            o = self._outcome(mine[i], d)
+            return o["to"] == self.goal, o["via"] != "snake", o["to"] - mine[i], -mine[i]
+        return self.move(max(self.move_options(), key=value))
+
+    def _play(self, idx: int, d: int, again: bool) -> None:
+        cfg, c = self.config, self.current
+        start = self.pieces[c][idx]
+        last = self.last
+        last.update({"piece": idx, "from": start, "land": start, "to": start, "via": None})
+        o = self._outcome(start, d)
+        if o is None:
+            last["stuck"] = True
         else:
-            land = start + d
-            if land > self.goal:
-                if cfg["finish"] == "pass":
-                    land = self.goal
-                elif cfg["finish"] == "bounce":
-                    land = self.goal - (land - self.goal)
-                    last["bounce"] = True
-                else:                               # needs the exact number
-                    last["stuck"] = True
-                    land = start
-            if "stuck" not in last:
-                to, via = land, None
-                if land in self.ladders:
-                    to, via = self.ladders[land], "ladder"
-                    again = again or cfg["ladder"] == "extra"
-                elif land in self.snakes:
-                    to, via = self.snakes[land], "snake"
-                    if cfg["snake"] == "skip":
-                        self.skip.add(c)
-                        last["skip"], again = True, False
-                player.score = to
-                last.update(land=land, to=to, via=via)
-                if to == self.goal:
+            if o["bounce"]:
+                last["bounce"] = True
+            if o["via"] == "ladder":
+                again = again or cfg["ladder"] == "extra"
+            elif o["via"] == "snake" and cfg["snake"] == "skip":
+                self.skip.add(c)
+                last["skip"], again = True, False
+            self.pieces[c][idx] = o["to"]
+            self._sync(c)
+            last.update(land=o["land"], to=o["to"], via=o["via"])
+            if o["to"] == self.goal:
+                last["home"] = True
+                if all(n == self.goal for n in self.pieces[c]):
                     last["finished"] = c
                     self._home(c)
-                    return d
+                    return
+        self._end_turn(again)
+
+    def _end_turn(self, again: bool) -> None:
+        self.phase = "roll"
         if self.ends_at and time.time() >= self.ends_at:
             self._finish_by_position()
         elif not again:
             self._next_turn()
-        return d
 
     def _home(self, c: str) -> None:
         self.finished.append(c)
@@ -408,8 +511,9 @@ class SnakesGame(TurnGame):
             self.round += 1
             self.finished = []
             self.skip.clear()
-            for p in self.players.values():
-                p.score = 0
+            for p in self.order:
+                self.pieces[p] = [0] * self.config["pieces"]
+                self._sync(p)
             self._next_turn()
         elif self.config["win"] == "first" or len(playing) <= 1:
             self._finish_by_position()
@@ -443,13 +547,16 @@ class SnakesGame(TurnGame):
         last = self.last or {}
         if last.get("type") == "shuffle":
             return SHUFFLE_SECONDS
+        if last.get("type") == "pick":
+            return 0.9
         if last.get("type") != "step":
             return 0.5
         steps = last["dice"] if last["land"] != last["from"] or last.get("bounce") else 0
-        return 0.95 + steps * 0.19 + (1.15 if last["via"] else 0) + (3 if last.get("round") else 0)
+        return (0.35 if last.get("picked") else 0.95) + steps * 0.19 + (1.15 if last["via"] else 0) + (3 if last.get("round") else 0)
 
     def to_dict(self) -> dict:
         return {**super().to_dict(), "dice": self.dice, "faces": self.faces, "board": self.board, "config": self.config,
                 "goal": self.goal, "wins": self.wins, "finished": self.finished, "round": self.round, "skip": sorted(self.skip),
+                "pieces": self.pieces, "options": self.move_options(),
                 "ends_at": int(self.ends_at * 1000) if self.ends_at else None,
                 "shuffle_at": int(self.shuffle_at * 1000) if self.shuffle_at else None}

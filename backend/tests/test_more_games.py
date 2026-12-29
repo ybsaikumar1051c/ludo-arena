@@ -822,7 +822,8 @@ def test_board_id_ignores_looks_and_order():
 # =============================================================== snakes & ladders: rules
 def at(g, **squares):
     for c, n in squares.items():
-        g.players[c].score = n
+        g.pieces[c] = [n] if isinstance(n, int) else list(n)
+        g._sync(c)
 
 
 def test_ladder_snake_and_extra_turn():
@@ -941,12 +942,71 @@ def test_minutes_and_forfeit():
     assert g.over and g.ranks == ["green", "yellow", "red"]
 
 
+def test_two_pawns_pick_and_win_with_both():
+    g = snakes_game(pieces=2)
+    assert g.to_dict()["pieces"] == {"red": [0, 0], "yellow": [0, 0]}
+    g.roll(2)                                                       # both at the start: no choice
+    assert g.pieces["red"] == [2, 0] and g.phase == "roll" and g.current == "yellow"
+    g.roll(1)
+    g.roll(1)                                                       # 2 or 0: red picks
+    assert g.phase == "move" and g.last["type"] == "pick" and g.to_dict()["options"] == [0, 1]
+    with pytest.raises(GameError):
+        g.roll()
+    with pytest.raises(GameError):
+        g.move(5)
+    g.move(1)
+    assert g.pieces["red"] == [2, 1] and g.last["picked"] and g.current == "yellow"
+    at(g, red=[100, 97], yellow=[10, 20])
+    g.turn_idx = 0
+    g.roll(3)
+    assert g.over and g.ranks == ["red", "yellow"] and g.last["finished"] == "red"
+
+
+def test_pawn_home_is_not_a_win_until_all_are():
+    g = snakes_game(pieces=2)
+    at(g, red=[97, 5])
+    g.roll(3)
+    assert g.phase == "move"
+    g.move(0)
+    assert g.last["home"] and not g.last.get("finished") and not g.over and g.move_options() == []
+    g.roll(1)
+    g.roll(3)                                                       # only the pawn still out can move
+    assert g.pieces["red"] == [100, 8] and g.phase == "roll"
+
+
+def test_computer_picks_ladder_over_snake():
+    g = snakes_game(pieces=2)
+    at(g, red=[24, 1])                                              # 3: 27 is a snake, 4 is a ladder
+    g.roll(3)
+    g.auto_move()
+    assert g.pieces["red"] == [24, 25] and g.last["via"] == "ladder"
+
+
+def test_shuffle_keeps_pieces_apart_and_change_board_brings_new_theme():
+    g = snakes_game(shuffle=30)
+    for _ in range(5):
+        old = g.board
+        assert g.shuffle()
+        b = g.board
+        assert [i["color"] for i in b["snakes"]] == [i["color"] for i in old["snakes"]]
+        lines = [(snakes.cell(b, i["from"]), snakes.cell(b, i["to"])) for i in b["snakes"] + b["ladders"]]
+        assert not any(snakes._cross(*p, *q) for k, p in enumerate(lines) for q in lines[k + 1:])
+        assert check_board(b) and b["theme"] == "classic"
+    g = snakes_game(shuffle=30, change="board", themes=["space", "candy"])
+    seen = []
+    for _ in range(3):
+        assert g.shuffle() and g.last["change"] == "board"
+        seen.append(g.board["theme"])
+    assert seen == ["space", "candy", "space"]
+
+
 def test_snakes_fuzz():
     rng = random.Random(8)
     for case in range(150):
         n, w, h = rng.choice((2, 3, 4)), rng.randint(5, 12), rng.randint(5, 12)
         config = {k: rng.choice(v) for k, v in snakes.CHOICES.items()}
-        config.update(dice=rng.randint(1, 2), sides=rng.choice((4, 6, 8, 12)), best_of=rng.choice((1, 3)))
+        config.update(dice=rng.randint(1, 2), sides=rng.choice((4, 6, 8, 12)), best_of=rng.choice((1, 3)),
+                      pieces=rng.randint(1, 3))
         b = random_board({"w": w, "h": h, "snakes": w * h // 14, "ladders": w * h // 14, "seed": case, "level": "random"})
         try:
             g = snakes_game(n, b, seed=case, **config)
@@ -956,7 +1016,9 @@ def test_snakes_fuzz():
             if g.over:
                 break
             g.roll()
-            assert 0 <= g.players[g.last["color"]].score <= g.goal
+            if g.phase == "move":
+                g.move(rng.choice(g.move_options())) if rng.random() < 0.5 else g.auto_move()
+            assert all(0 <= n <= g.goal for n in g.pieces[g.last["color"]])
             if rng.random() < 0.002:
                 g.over or g.forfeit(rng.choice(g.order))
         assert g.over and sorted(g.ranks) == sorted(g.order), (case, config)
@@ -1073,6 +1135,23 @@ def test_custom_board_room(client):
         socks[0][0].send_json({"type": "roll"})
         last = recv_until(socks[1][0], "state", lambda m: m["game"]["last"])["game"]["last"]
         assert last["type"] == "step" and 1 <= last["dice"] <= 6, "the server rolls"
+
+
+def test_two_pawn_room_pick_by_message(client):
+    with sockets(client, 2) as socks:
+        _, states = private_room(socks, "snakes", config={"pieces": 2, "finish": "pass", "extra": "none"})
+        (a, _), (b, _) = socks
+        g = asgi_app.state.manager.rooms[states[0]["code"]].game
+        assert states[0]["game"]["pieces"] == {"red": [0, 0], "yellow": [0, 0]}
+        g.pieces["red"] = [10, 0]
+        a.send_json({"type": "roll"})
+        st = recv_until(a, "state", lambda m: m["game"]["last"])["game"]
+        assert st["phase"] == "move" and st["options"] == [0, 1] and st["last"]["type"] == "pick"
+        b.send_json({"type": "move", "token": 1})
+        assert recv_until(b, "error")["message"] == "Not your turn"
+        a.send_json({"type": "move", "token": 1})
+        st = recv_until(a, "state", lambda m: (m["game"]["last"] or {}).get("picked"))["game"]
+        assert st["pieces"]["red"][0] == 10 and st["pieces"]["red"][1] > 0 and st["turn"] == "yellow"
 
 
 def test_bad_boards_and_modes_are_refused_without_leaving_a_room(client):

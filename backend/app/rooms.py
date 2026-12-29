@@ -244,7 +244,12 @@ class Room:
             g.play(msg.get("to"), msg.get("from"))
         self.anim_delay = g.anim_seconds()
 
-    def apply_move(self, idx: int) -> None:
+    def apply_move(self, idx: int | None) -> None:
+        if self.kind == "snakes":                # pick which pawn takes the roll; None = the computer picks
+            g = self.game
+            g.auto_move() if idx is None else g.move(idx)
+            self.anim_delay = g.anim_seconds()
+            return
         last = self.game.move(idx)
         steps = 1 if last["from"] < 0 else last["to"] - last["from"]
         self.anim_delay = 0.25 + steps * 0.14 + 0.5 * len(last["captured"])
@@ -270,6 +275,9 @@ class Room:
             timeout = not auto
         elif g.phase == "play":                  # morris: place or move a piece
             delay = anim + (self.BOT_MOVE_DELAY + 0.3 if auto else self.rules.turn_seconds)
+            timeout = not auto
+        elif self.kind == "snakes":              # which pawn takes the roll
+            delay = anim + (self.BOT_MOVE_DELAY if auto else self.rules.turn_seconds)
             timeout = not auto
         else:
             moves = g.legal_moves()
@@ -337,6 +345,8 @@ class Room:
                 if self.game is not g or g.over or g.version != version:
                     return                       # someone left while the computer was thinking
                 self.apply_shot(*shot)
+            elif self.kind == "snakes":
+                self.apply_move(None)
             else:
                 self.apply_move(bot.choose_move(g))
         except Exception:                        # never let a timer kill the room

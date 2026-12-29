@@ -134,3 +134,9 @@
 .mm-rules { margin: 6px 2px 10px; font-size: 14px; line-height: 1.4; text-align: center; }
 .game-menu.morris button:nth-child(1) { background: #b8682c; } .game-menu.morris button:nth-child(2) { background: #2a86ff; }
 .game-menu.morris button:nth-child(3) { background: #12a35c; } .game-menu.morris button:nth-child(4) { background: #e0263f; }
+
+/* snakes: which boards a "new board" change goes through */
+.snk-themes { padding: 8px 2px 2px; }
+.snk-themes > b { display: block; font-size: 14px; margin-bottom: 4px; }
+.snk-themes .chips button { display: inline-flex; align-items: center; gap: 6px; }
+.snk-themes .sw { width: 14px; height: 14px; border-radius: 50%; background: var(--sw); box-shadow: 0 0 0 2px rgba(255,255,255,0.7); }

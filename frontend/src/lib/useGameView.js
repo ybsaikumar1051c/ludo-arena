@@ -140,19 +140,32 @@ export function useGameView({ onToast: toastNow }) {
     }
 
     if (last.type === "shuffle") {
-      onToast?.("The snakes and ladders are moving!", "info");
+      onToast?.(last.change === "board" ? "Here comes a new board!" : "The snakes and ladders are moving!", "info");
       const end = played(g.version, 6000);
+      const held = sleep(3100);                       // the server takes rolls again after 2.9 s
       update((v) => ({ ...v, step: { key: g.version, last } }));
       await end;
+      await held;
+      apply(st);
+      return;
+    }
+
+    if (last.type === "pick") {                       // snakes: rolled, now a pawn must be picked
+      sound.roll();
+      update((v) => ({ ...v, rolling: { color: last.color, value: last.faces, n: g.version } }));
+      await sleep(ROLL_MS + 40);
+      update((v) => ({ ...v, rolling: null, dice: { ...v.dice, [last.color]: last.faces } }));
       apply(st);
       return;
     }
 
     if (last.type === "step") {
       const faces = last.faces || [last.dice];
-      sound.roll();
-      update((v) => ({ ...v, rolling: { color: last.color, value: faces, n: g.version } }));
-      await sleep(ROLL_MS + 40);
+      if (!last.picked) {                             // a picked pawn's dice were already shown
+        sound.roll();
+        update((v) => ({ ...v, rolling: { color: last.color, value: faces, n: g.version } }));
+        await sleep(ROLL_MS + 40);
+      }
       const end = played(g.version, last.dice * 260 + 5000);
       update((v) => ({ ...v, rolling: null, dice: { ...v.dice, [last.color]: faces }, step: { key: g.version, last } }));
       await end;
@@ -162,6 +175,7 @@ export function useGameView({ onToast: toastNow }) {
       if (last.skip) onToast?.(`${who} misses the next turn`, "warn");
       if (last.via === "snake") event("captured", last.color, { victims: [last.color] });
       if (last.finished && !g.over) onToast?.(`${who} finished!`, "good");
+      else if (last.home && !g.over) onToast?.(`${who} got a pawn home!`, "good");
       if (last.round && !g.over) {
         update((v) => ({ ...v, banner: { round: last.round } }));
         await sleep(2300);

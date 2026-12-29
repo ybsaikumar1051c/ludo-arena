@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import { COLORS, HEX } from "../lib/board.js";
+import { THEMES } from "../lib/snakesBoard.js";
 import { SHUFFLES, shuffleText, koPoints, CARROM_DEFAULT, CARROM_TYPES, FOUL_TEXT, QUEEN_TEXT, SNAKES_DEFAULT, MORRIS_DEFAULT, saveConfig, savedConfig } from "../lib/games.js";
 import { sound } from "../lib/sound.js";
 import { Icon } from "./Art.jsx";
@@ -217,6 +218,10 @@ export function SnakesSetup({ mode, board, onBack, onCreate, onLibrary, onClassi
       <Players value={c.players} options={[2, 3, 4]} onChange={(n) => set({ players: n })} />
       {mode === "local" && <Names {...{ players: c.players, names, setNames }} />}
       <h3>Rules</h3>
+      <Pick label="Pawns each" hint={c.pieces > 1 ? "Bring every pawn to the end to win. After each roll, pick which pawn moves." : "One pawn: first to the end wins."}
+        value={c.pieces === 1 || c.pieces === 2 ? c.pieces : -1} onChange={(v) => set({ pieces: v === -1 ? 3 : v })}
+        options={[[1, "One pawn"], [2, "Two pawns"], [-1, "Custom"]]} />
+      {c.pieces !== 1 && c.pieces !== 2 && <Num label="How many pawns" hint="1 to 4" value={c.pieces} min={1} max={4} onChange={(v) => set({ pieces: v })} />}
       <Pick label="Finish" value={c.finish} onChange={(v) => set({ finish: v })} options={[["exact", "Exact roll"], ["pass", "Reach or pass it"], ["bounce", "Bounce back"]]} />
       <Pick label="Dice" value={c.dice} onChange={(v) => set({ dice: v })} options={[[1, "One dice"], [2, "Two dice"]]} />
       <Pick label="Numbers on the dice" value={c.sides} onChange={(v) => set({ sides: v })} options={[4, 6, 8, 10, 12].map((n) => [n, `1 to ${n}`])} />
@@ -227,10 +232,34 @@ export function SnakesSetup({ mode, board, onBack, onCreate, onLibrary, onClassi
       <Pick label="Match" value={c.best_of} onChange={(v) => set({ best_of: v })} options={[[1, "One game"], [3, "Best of 3"], [5, "Best of 5"]]} />
       {c.best_of === 1 && <Pick label="Game ends" value={c.win} onChange={(v) => set({ win: v })} options={[["places", "When all places are decided"], ["first", "When someone finishes"]]} />}
       <Pick label="Time limit" hint={c.minutes ? "When time is up, the furthest player wins." : ""} value={c.minutes} onChange={(v) => set({ minutes: v })} options={MINUTES} />
-      <Pick label="Moving snakes" hint={c.shuffle ? "Every snake and ladder moves to a new place. Rolls wait while they move." : "Snakes and ladders stay where they are."}
-        value={SHUFFLES.includes(c.shuffle) ? c.shuffle : -1} onChange={(v) => set({ shuffle: v === -1 ? 45 : v })}
-        options={[[0, "Off"], ...SHUFFLES.slice(1).map((s) => [s, `Every ${shuffleText(s)}`]), [-1, "Custom"]]} />
-      {!SHUFFLES.includes(c.shuffle) && <Num label="Move every (seconds)" value={c.shuffle} min={15} max={600} onChange={(v) => set({ shuffle: v })} />}
+      <Pick label="Board changes" hint={!c.shuffle ? "The board stays the same all game." : c.change === "board"
+        ? "A new board with new snakes and ladders comes in. Pawns keep their squares." : "Every snake and ladder moves to a new place. Rolls wait while they move."}
+        value={c.shuffle ? c.change : "off"} onChange={(v) => set(v === "off" ? { shuffle: 0 } : { change: v, shuffle: c.shuffle || 60 })}
+        options={[["off", "Never"], ["move", "Snakes and ladders move"], ["board", "Switch to a new board"]]} />
+      {c.shuffle > 0 && (
+        <>
+          <Pick label={c.change === "board" ? "New board every" : "Move every"} value={SHUFFLES.includes(c.shuffle) ? c.shuffle : -1}
+            onChange={(v) => set({ shuffle: v === -1 ? 45 : v })}
+            options={[...SHUFFLES.slice(1).map((s) => [s, shuffleText(s)]), [-1, "Custom"]]} />
+          {!SHUFFLES.includes(c.shuffle) && <Num label="Every (seconds)" hint="15 to 600" value={c.shuffle} min={15} max={600} onChange={(v) => set({ shuffle: v })} />}
+        </>
+      )}
+      {c.shuffle > 0 && c.change === "board" && (
+        <div className="snk-themes">
+          <b>Boards to switch between</b>
+          <div className="chips">
+            {Object.entries(THEMES).map(([id, t]) => {
+              const on = (c.themes || []).includes(id);
+              return (
+                <button key={id} type="button" className={on ? "on" : ""} style={{ "--sw": t.bg }}
+                  onClick={() => { const next = on ? c.themes.filter((x) => x !== id) : [...(c.themes || []), id]; if (next.length >= 2) set({ themes: next }); }}>
+                  <i className="sw" />{t.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
       {mode !== "local" && <Pick label="Turn timer" hint="Rolls for you when time runs out" value={c.timer} onChange={(v) => set({ timer: v })} options={TIMER} />}
       <Btn className="primary big" onClick={start}>{mode === "online" ? "Create room" : "Start game"}</Btn>
     </Frame>

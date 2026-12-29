@@ -72,6 +72,13 @@ function DiceSlot({ value, rolling, active, canRoll, onRoll, color, size, skin, 
   );
 }
 
+/** "Square 12", or with several pawns "12 · 40 · Home". */
+function snakesWhere(game, p) {
+  const pawns = game?.pieces?.[p.color];
+  if (!pawns || pawns.length < 2) return p.score ? `Square ${p.score}` : "Start";
+  return pawns.map((n) => (n === game.goal ? "Home" : n || "Start")).join(" · ");
+}
+
 export default function PlayerPanel({ p, slot, isTurn, isMine, canRoll, onRoll, view, deadline,
   turnSeconds, clockOffset, bubble, teams, talking, voice, reaction }) {
   const small = useMedia("(max-width: 480px), (max-height: 520px)");
@@ -122,7 +129,7 @@ export default function PlayerPanel({ p, slot, isTurn, isMine, canRoll, onRoll, 
               {game.config.best_of > 1 && <span className="sq-no"> · {game.wins[p.color]} won</span>}
             </span>
           )}
-          {kind === "snakes" && <span className="sq-no">{p.score ? `Square ${p.score}` : "Start"}{game?.config.best_of > 1 && ` · ${game.wins[p.color]} won`}</span>}
+          {kind === "snakes" && <span className="sq-no">{snakesWhere(game, p)}{game?.config.best_of > 1 && ` · ${game.wins[p.color]} won`}</span>}
           {p.away && <span className="away">auto</span>}
         </div>
       </div>

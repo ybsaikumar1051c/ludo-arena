@@ -310,6 +310,40 @@ function glide(from, to, dur, gain, delay = 0, wobble = 0) {
   });
 }
 
+/** A snake's hiss: looping noise, high and breathy, that swells, hangs on and trails away with a tremble. */
+function snakeHiss(delay, dur, gain) {
+  safe((a) => {
+    const t = a.currentTime + delay;
+    const src = a.createBufferSource();
+    src.buffer = noise(a);
+    src.loop = true;                                // the noise is short: loop it so the hiss lasts
+    const hp = a.createBiquadFilter();
+    hp.type = "highpass"; hp.frequency.value = 3200;
+    const bp = a.createBiquadFilter();
+    bp.type = "bandpass"; bp.Q.value = 0.9;
+    bp.frequency.setValueAtTime(5200, t);
+    bp.frequency.linearRampToValueAtTime(7200, t + dur * 0.4);
+    bp.frequency.linearRampToValueAtTime(4800, t + dur);
+    const g = a.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + 0.07);
+    g.gain.setValueAtTime(gain, t + dur * 0.55);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    const shake = a.createGain();                   // the tremble of the breath
+    shake.gain.value = 1;
+    const lfo = a.createOscillator();
+    const depth = a.createGain();
+    lfo.frequency.value = 13;
+    depth.gain.value = 0.35;
+    lfo.connect(depth).connect(shake.gain);
+    src.connect(hp).connect(bp).connect(g).connect(shake).connect(a.destination);
+    src.start(t);
+    src.stop(t + dur + 0.05);
+    lfo.start(t);
+    lfo.stop(t + dur + 0.05);
+  });
+}
+
 sound.snakes = {
   hop(delay = 0) { tap(delay, 0.38, 0.62, 2200); },
   climb(rungs, seconds) {                           // one note higher for every rung
@@ -320,11 +354,13 @@ sound.snakes = {
     }
     marimba(PENTA[PENTA.length - 1], seconds + 0.05, 0.09, 0.8);
   },
-  bite() {
-    hiss(0, 0.5, 0.11, 6200, 1.6, 4200);            // the hiss
-    tap(0.02, 0.6, 0.45, 1500);                     // the snap of the jaws
-    marimba(233, 0.06, 0.07, 0.25);
+  bite() {                                          // a rattle, the snap of the jaws, then a long hiss
+    for (let i = 0; i < 9; i++) hiss(i * 0.028, 0.022, 0.09 - i * 0.006, 5200, 3);
+    tap(0.05, 0.7, 0.45, 1500);
+    tone(150, 0.12, "triangle", 0.09, 0.05, 90);
+    snakeHiss(0.12, 0.95, 0.16);
   },
+  home() { [4, 7, 9].forEach((n, i) => marimba(PENTA[n], i * 0.08, 0.1, 0.5)); },
   slide(seconds) {                                  // down and down, wobbling like the body
     glide(820, 170, seconds, 0.05, 0.05, 22);
     hiss(0.05, seconds, 0.025, 900, 0.8, 250);

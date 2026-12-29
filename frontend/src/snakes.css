@@ -30,3 +30,15 @@
 @keyframes snk-tongue { 0%, 72%, 84%, 100% { transform: scaleX(0); } 76%, 80%, 90% { transform: scaleX(1); } }
 @keyframes snk-blink { 0%, 93%, 100% { transform: none; } 96% { transform: scale(0.12, 1); } }
 @media (prefers-reduced-motion: reduce) { .snk-head svg, .snk-head svg *, .snk-turn { animation: none !important; } }
+
+/* numbers sit over the snakes and ladders; pawns to choose from bounce; their landing squares glow */
+.snk-numbers { position: absolute; inset: 0; z-index: 10; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.snk-numbers .snk-number { stroke-opacity: 0.92; }
+.snk-token.pick { pointer-events: auto; cursor: pointer; }
+.snk-token.pick .token-body { animation: snk-pick 0.62s ease-in-out infinite alternate; }
+@keyframes snk-pick { from { transform: translateY(0); } to { transform: translateY(-16%); } }
+.snk-target { position: absolute; z-index: 11; aspect-ratio: 1; padding: 0; border: 0; background: none; cursor: pointer; display: grid; place-items: center; }
+.snk-target span { width: 78%; height: 78%; border-radius: 50%; border: 3px dashed var(--tc); background: color-mix(in srgb, var(--tc) 22%, transparent);
+  box-shadow: 0 0 0 2px #fff, 0 0 14px var(--tc); animation: snk-target 1s ease-in-out infinite alternate; }
+@keyframes snk-target { from { transform: scale(0.86); } to { transform: scale(1.04); } }
+@media (prefers-reduced-motion: reduce) { .snk-token.pick .token-body, .snk-target span { animation: none !important; } }

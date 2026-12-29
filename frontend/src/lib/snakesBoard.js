@@ -68,7 +68,8 @@ export function boardBetween(from, to, t) {
     return { ...link, a, b, waves: snakeWaves(size(was)) + (snakeWaves(size(link)) - snakeWaves(size(was))) * e,
       side: snakeSide(was) + (snakeSide(link) - snakeSide(was)) * e, phase: Math.sin(t * Math.PI) * 9 };
   });
-  return { ...to, snakes: move("snakes"), ladders: move("ladders") };
+  // a new board's colours come in half way, while everything is on the move
+  return { ...to, theme: t < 0.5 ? from.theme : to.theme, snakes: move("snakes"), ladders: move("ladders") };
 }
 
 /**

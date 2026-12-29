@@ -134,26 +134,41 @@ function starPoints(x, y, r) {
   }).join(" ");
 }
 
-const Squares = memo(function Squares({ board, showNumbers }) {
+// Squares and numbers only change with the board's shape and theme, not while its pieces move.
+const sameGrid = (a, b) => ["w", "h", "numbering", "corner", "theme"].every((k) => a.board[k] === b.board[k]);
+const squareFill = (theme, col, row) => theme.squares[(col + row * 2) % theme.squares.length];
+
+const Squares = memo(function Squares({ board }) {
   const theme = THEMES[board.theme] || THEMES.classic;
   const goal = board.w * board.h;
-  const font = Math.min(0.3, 0.2 + board.w * 0.0065);      // small boards have big squares already
   const squares = [];
   for (let n = 1; n <= goal; n++) {
     const { col, row } = cell(board, n);
     const last = n === goal;
     squares.push(
       <g key={n}>
-        <rect x={col} y={row} width="1" height="1" fill={last ? "#ffcf3a" : theme.squares[(col + row * 2) % theme.squares.length]}
+        <rect x={col} y={row} width="1" height="1" fill={last ? "#ffcf3a" : squareFill(theme, col, row)}
           stroke={theme.ink} strokeOpacity={theme.night ? 0.28 : 0.2} strokeWidth="0.025" />
         {last && <polygon points={starPoints(col + 0.5, row + 0.56, 0.36)} fill="#fff" stroke="#b47a00" strokeWidth="0.035" strokeLinejoin="round" />}
-        {showNumbers && (
-          <text x={col + 0.07} y={row + 0.06 + font * 0.78} fontSize={font} fill={last ? "#5b3a00" : theme.ink} className="snk-number">{n}</text>
-        )}
       </g>);
   }
   return <g>{squares}</g>;
-});
+}, sameGrid);
+
+/** Square numbers, drawn over the snakes and ladders with a halo in the square's own colour so they always show. */
+export const Numbers = memo(function Numbers({ board }) {
+  const theme = THEMES[board.theme] || THEMES.classic;
+  const goal = board.w * board.h;
+  const font = Math.min(0.31, 0.21 + board.w * 0.0065);      // small boards have big squares already
+  const out = [];
+  for (let n = 1; n <= goal; n++) {
+    const { col, row } = cell(board, n);
+    const last = n === goal;
+    out.push(<text key={n} x={col + 0.07} y={row + 0.05 + font * 0.8} fontSize={font} fill={last ? "#5b3a00" : theme.ink}
+      stroke={last ? "#ffcf3a" : squareFill(theme, col, row)} className="snk-number">{n}</text>);
+  }
+  return <g strokeWidth={font * 0.3} strokeLinejoin="round" paintOrder="stroke">{out}</g>;
+}, sameGrid);
 
 /**
  * Drawing of a whole board, 1 unit per square. Used by the game, the editor and thumbnails.
@@ -164,9 +179,10 @@ export function SnakesArt({ board, selected, showNumbers = true, heads = true, c
   const isOn = (kind, i) => selected?.kind === kind && selected.index === i;
   return (
     <svg viewBox={`0 0 ${board.w} ${board.h}`} {...svgProps} className={`snk-svg ${svgProps?.className || ""}`}>
-      <Squares board={board} showNumbers={showNumbers} />
+      <Squares board={board} />
       {board.ladders.map((l, i) => <Ladder key={`l${i}`} board={board} link={l} index={i} selected={isOn("ladders", i)} />)}
       {board.snakes.map((l, i) => <Snake key={`s${i}`} board={board} link={l} index={i} selected={isOn("snakes", i)} withHead={heads} />)}
+      {showNumbers && <Numbers board={board} />}
       {children}
     </svg>
   );
@@ -190,18 +206,29 @@ const place = (p, scale = 1) =>
   `translate3d(${f3(((p.x - TOKEN / 2) / TOKEN) * 100)}%,${f3(((p.y - TOKEN / 2) / TOKEN) * 100)}%,0) scale(${f3(scale)})`;
 const smooth = (t) => t * t * (3 - 2 * t);
 
-/** Where a player stands: on a square, or in the tray next to square 1. */
-function standing(board, score, slot = 0) {
+/** Space between pawns waiting in the tray: they squeeze up when many wait. */
+const trayGap = (board, count) => Math.min(0.78, (board.w - 1.6) / Math.max(1, count - 1));
+
+/** Where a pawn stands: on a square, or in the tray next to square 1. */
+function standing(board, score, slot = 0, gap = 0.78) {
   if (score > 0) return cell(board, Math.min(score, board.w * board.h));
   const one = cell(board, 1);
   const bottom = (board.corner || "bl")[0] === "b";
   const dir = (board.corner || "bl")[1] === "l" ? 1 : -1;
-  return { x: one.x + dir * slot * 0.78, y: bottom ? board.h + TRAY / 2 - 0.03 : -TRAY / 2 + 0.12 };
+  return { x: one.x + dir * slot * gap, y: bottom ? board.h + TRAY / 2 - 0.03 : -TRAY / 2 + 0.12 };
+}
+
+/** Where a pawn would land with `dice`, before any snake or ladder; null if it can't move. */
+function landing(goal, from, dice, finish) {
+  if (from >= goal) return null;
+  const land = from + dice;
+  if (land <= goal) return land;
+  return finish === "pass" ? goal : finish === "bounce" ? goal - (land - goal) : null;
 }
 
 /** Hops square by square: {ground, lift, shadow} keyframes with times in ms. */
-function hops(board, from, squares, slot) {
-  const points = [standing(board, from, slot), ...squares.map((n) => cell(board, n))];
+function hops(board, from, squares, slot, gap) {
+  const points = [standing(board, from, slot, gap), ...squares.map((n) => cell(board, n))];
   const ground = [], lift = [], shadow = [];
   for (let i = 0; i < points.length - 1; i++) {
     const a = points[i], b = points[i + 1];
@@ -273,14 +300,14 @@ function play(el, frames, total, opts) {
   return el.animate(frames.map(({ t, ...f }) => ({ ...f, offset: Math.min(1, Math.max(0, t / total)) })), { duration: total, fill: "forwards", ...opts });
 }
 
-const BoardToken = memo(function BoardToken({ color, name, x, y, scale, z, turn, els }) {
+const BoardToken = memo(function BoardToken({ id, color, name, x, y, scale, z, turn, pick, onPick, els }) {
   const root = useRef(null), lift = useRef(null), shadow = useRef(null);
   useEffect(() => {
-    els[color] = { root: root.current, lift: lift.current, shadow: shadow.current, rest: els[color]?.rest };
-    return () => { delete els[color]; };
-  }, [color, els]);
+    els[id] = { root: root.current, lift: lift.current, shadow: shadow.current, rest: els[id]?.rest };
+    return () => { delete els[id]; };
+  }, [id, els]);
   useLayoutEffect(() => {
-    const me = (els[color] ||= {});
+    const me = (els[id] ||= {});
     const to = place({ x, y }, scale);
     // the board writes the spot where a move ended here, so tokens glide on from there
     const from = me.rest;
@@ -290,10 +317,12 @@ const BoardToken = memo(function BoardToken({ color, name, x, y, scale, z, turn,
     if (from && from !== to && !reducedMotion()) {
       root.current.animate([{ transform: from }, { transform: to }], { duration: 260, easing: "cubic-bezier(0.3,1.5,0.5,1)" });
     }
-  }, [x, y, scale, color, els]);
+  }, [x, y, scale, id, els]);
   return (
-    <div ref={root} className="token snk-token" title={name} style={{ zIndex: z, "--tc": HEX[color], "--d": "120ms" }}>
-      {turn && <span className="snk-turn" />}
+    <div ref={root} className={`token snk-token ${pick ? "pick" : ""}`} title={name} style={{ zIndex: z, "--tc": HEX[color], "--d": "120ms" }}
+      onPointerDown={pick ? (e) => { e.stopPropagation(); onPick(id); } : undefined} role={pick ? "button" : undefined}
+      aria-label={pick ? `Move this pawn of ${name}` : undefined}>
+      {(turn || pick) && <span className="snk-turn" />}
       <span ref={shadow} className="token-shadow" />
       <span ref={lift} className="token-lift"><span className="token-body"><Pawn color={color} /></span></span>
     </div>
@@ -306,22 +335,29 @@ const BoardToken = memo(function BoardToken({ color, name, x, y, scale, z, turn,
  */
 sound.loadCarrom?.();                // the wooden taps are shared with carrom
 
-export default function SnakesBoard({ board: settled, players, step, onStepDone, turn }) {
+const pawnsOf = (p) => p.pieces || [p.score];
+const squaresOf = (players) => Object.fromEntries(players.flatMap((p) => pawnsOf(p).map((n, i) => [`${p.color}:${i}`, n])));
+
+/**
+ * `players`: [{color, name, left, pieces: [square per pawn]}]. `pick` = {color, dice, options, finish} while the
+ * player whose pawns these are must choose one; `onPick(index)` sends the choice.
+ */
+export default function SnakesBoard({ board: settled, players, step, onStepDone, turn, pick, onPick }) {
   const [between, setBetween] = useState(null);          // the board while its pieces move
   const board = between || settled;
   const stage = useRef(null), canvas = useRef(null), fx = useRef(null), bulge = useRef(null), heads = useRef([]);
   const els = useRef({}).current;
   const timers = useRef(new Set()).current;
   const lastKey = useRef(null);
-  const [shown, setShown] = useState(() => Object.fromEntries(players.map((p) => [p.color, p.score])));
+  const [shown, setShown] = useState(() => squaresOf(players));
   const [moving, setMoving] = useState(null);
   const done = useRef(onStepDone);
   done.current = onStepDone;
 
   // Follow the server's positions whenever nothing is being played.
-  const scores = players.map((p) => `${p.color}:${p.score}`).join();
+  const scores = players.map((p) => `${p.color}:${pawnsOf(p).join("/")}`).join();
   useEffect(() => {
-    if (!moving) setShown(Object.fromEntries(players.map((p) => [p.color, p.score])));
+    if (!moving) setShown(squaresOf(players));
   }, [scores]);                                                      // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -335,9 +371,10 @@ export default function SnakesBoard({ board: settled, players, step, onStepDone,
     if (!step || step.key === lastKey.current) return;
     lastKey.current = step.key;
     const { key, last } = step;
+    const id = last?.type === "step" ? `${last.color}:${last.piece ?? 0}` : null;
     const finish = () => {
+      if (id) setShown((s) => ({ ...s, [id]: last.to }));
       setMoving(null);
-      if (last?.type === "step") setShown((s) => ({ ...s, [last.color]: last.to }));
       done.current?.(key);
     };
     timers.forEach(stopTimer);                                        // a newer step replaces an unfinished one
@@ -354,13 +391,14 @@ export default function SnakesBoard({ board: settled, players, step, onStepDone,
       return;
     }
     try {
-      const me = last?.type === "step" ? els[last.color] : null;
-      if (me?.root && !document.hidden && !reducedMotion()) total = run(last, me, at);
+      const me = id ? els[id] : null;
+      if (me?.root && !document.hidden && !reducedMotion()) total = run(last, me, at, id);
     } catch (e) {
       console.error(e);                                              // a broken effect must not stop the game
       total = 0;
     }
-    if (total) setMoving(last.color);
+    if (total) setMoving(id);
+    else if (last?.via === "snake") sound.snakes.bite();          // no animation, but the snake is still heard
     at(total, finish);
   }, [step]);                                                         // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -380,6 +418,11 @@ export default function SnakesBoard({ board: settled, players, step, onStepDone,
       if (i % 2 === 0) fx.current.stars(x, y, ["#fff", "#ffd34d", l.color], u * 0.5, 4);
     });
     sound.snakes.shuffle(SHUFFLE_MS / 1000);
+    if (last.board.theme !== last.old.theme) {
+      at(SHUFFLE_MS * 0.45, () => {
+        stage.current?.animate([{ filter: "brightness(1)" }, { filter: "brightness(1.6)" }, { filter: "brightness(1)" }], { duration: 520, easing: "ease-in-out" });
+      });
+    }
     glow(last.old, (l) => l.color);
     stage.current?.animate([0, -4, 4, -3, 3, 0].map((d) => ({ transform: `translate3d(${d}px,0,0)` })), { duration: 360 });
     const frame = (now) => {
@@ -393,7 +436,7 @@ export default function SnakesBoard({ board: settled, players, step, onStepDone,
   }
 
   /** Starts everything for one step and returns how long it takes. */
-  function run(last, me, at) {
+  function run(last, me, at, id) {
     const goal = board.w * board.h;
     const px = (p) => {
       const unit = fx.current.w / (board.w + FRAME * 2);
@@ -409,8 +452,8 @@ export default function SnakesBoard({ board: settled, players, step, onStepDone,
       for (let n = last.from + 1; n <= goal; n++) squares.push(n);
       for (let n = goal - 1; n >= last.land; n--) squares.push(n);
     } else for (let n = last.from + 1; n <= last.land; n++) squares.push(n);
-    const slot = waiting.indexOf(last.color);
-    const walk = squares.length ? hops(board, last.from, squares, Math.max(0, slot)) : { ground: [], lift: [], shadow: [], ms: 0 };
+    const slot = waiting.indexOf(id);
+    const walk = squares.length ? hops(board, last.from, squares, Math.max(0, slot), gap) : { ground: [], lift: [], shadow: [], ms: 0 };
     let via = null, link = null, index = -1;
     if (last.via) {
       const list = last.via === "snake" ? board.snakes : board.ladders;
@@ -469,6 +512,14 @@ export default function SnakesBoard({ board: settled, players, step, onStepDone,
       });
       at(total - 30, () => { const [x, y, u] = px(end); fx.current.dust(x, y + u * 0.25, link.color, u); fx.current.ring(x, y, link.color, u, 0.3, 3); });
     }
+    if (last.home && !last.finished) {
+      at(total - 20, () => {
+        const [x, y, u] = px(end);
+        sound.snakes.home();
+        fx.current.ring(x, y, "#ffd34d", u * 2, 0.5, 4);
+        fx.current.stars(x, y, ["#ffd34d", "#fff", HEX[last.color]], u, 12);
+      });
+    }
     if (last.finished) {
       at(total - 20, () => {
         const [x, y, u] = px(end);
@@ -483,12 +534,21 @@ export default function SnakesBoard({ board: settled, players, step, onStepDone,
   }
 
   const live = players.filter((p) => !p.left);
-  const waiting = live.filter((p) => !(shown[p.color] > 0)).map((p) => p.color);
+  const pawns = live.flatMap((p) => pawnsOf(p).map((n, i) => {
+    const id = `${p.color}:${i}`;
+    return { id, i, color: p.color, name: p.name, square: shown[id] ?? n };
+  }));
+  const waiting = pawns.filter((t) => !(t.square > 0)).map((t) => t.id);
+  const gap = trayGap(board, waiting.length);
   const groups = {};
-  for (const p of live) {
-    const score = shown[p.color] ?? p.score;
-    if (score > 0 && moving !== p.color) (groups[score] ||= []).push(p.color);
-  }
+  for (const t of pawns) if (t.square > 0 && moving !== t.id) (groups[t.square] ||= []).push(t.id);
+  const goal = board.w * board.h;
+  const picks = pick && !moving ? pick.options : [];
+  const targets = picks.map((i) => {
+    const t = pawns.find((x) => x.id === `${pick.color}:${i}`);
+    const land = t && landing(goal, t.square, pick.dice, pick.finish);
+    return land ? { i, land, ...cell(board, land) } : null;
+  }).filter((t, k, all) => t && all.findIndex((o) => o?.land === t.land) === k);
   const pad = { left: `${(FRAME / (board.w + FRAME * 2)) * 100}%`, top: `${((bottom ? FRAME : TRAY) / (board.h + FRAME + TRAY)) * 100}%`,
     width: `${(board.w / (board.w + FRAME * 2)) * 100}%`, height: `${(board.h / (board.h + FRAME + TRAY)) * 100}%` };
   const snakeHeads = useMemo(() => board.snakes.map((l) => ({ ...snakePath(board, l), color: l.color })), [board]);
@@ -498,10 +558,11 @@ export default function SnakesBoard({ board: settled, players, step, onStepDone,
   return (
     <div ref={stage} className="snk-stage" style={{ "--snk-bg": view.bg, "--snk-w": board.w, aspectRatio: boardAspect(board) }}>
       <div className="snk-squares" style={pad}>
-        <SnakesArt board={board} heads={false} svgProps={{ role: "img", "aria-label": "Snakes and ladders board" }} />
+        <SnakesArt board={board} heads={false} showNumbers={false} svgProps={{ role: "img", "aria-label": "Snakes and ladders board" }} />
         <svg className="snk-tray" viewBox={`0 0 ${board.w} ${board.h}`} aria-hidden>
-          <text x={startLeft ? waiting.length * 0.78 + 0.25 : board.w - waiting.length * 0.78 - 0.25} y={trayRow.y + 0.18}
-            textAnchor={startLeft ? "start" : "end"}>{bottom ? "▲" : "▼"} START</text>
+          {waiting.length * gap < board.w - 2.4 && (
+            <text x={startLeft ? waiting.length * gap + 0.25 : board.w - waiting.length * gap - 0.25} y={trayRow.y + 0.18}
+              textAnchor={startLeft ? "start" : "end"}>{bottom ? "▲" : "▼"} START</text>)}
         </svg>
         {snakeHeads.map((s, i) => (
           <div key={i} className="snk-head" style={{ left: `${((s.head.x - 0.75) / board.w) * 100}%`, top: `${((s.head.y - 0.75) / board.h) * 100}%`, width: `${(1.5 / board.w) * 100}%` }}>
@@ -512,21 +573,29 @@ export default function SnakesBoard({ board: settled, players, step, onStepDone,
             </div>
           </div>
         ))}
+        <svg className="snk-numbers" viewBox={`0 0 ${board.w} ${board.h}`} aria-hidden><Numbers board={board} /></svg>
+        {targets.map((t) => (
+          <button key={t.land} type="button" className="snk-target" aria-label={`Move a pawn to square ${t.land}`}
+            style={{ left: `${(t.col / board.w) * 100}%`, top: `${(t.row / board.h) * 100}%`, width: `${100 / board.w}%`, "--tc": HEX[pick.color] }}
+            onClick={() => onPick?.(t.i)}><span /></button>
+        ))}
         <div ref={bulge} className="snk-bulge" />
-        {live.map((p) => {
-          const score = shown[p.color] ?? p.score;
-          const group = groups[score] || [];
-          const n = moving === p.color ? 1 : group.length;
-          const at = standing(board, score, Math.max(0, waiting.indexOf(p.color)));
-          let { x, y } = at, scale = score > 0 ? 1 : 0.86;
-          if (score > 0 && n > 1) {
-            const a = (group.indexOf(p.color) / n) * Math.PI * 2 + Math.PI / 4;
-            x += Math.cos(a) * (n > 2 ? 0.21 : 0.18);
-            y += Math.sin(a) * (n > 2 ? 0.21 : 0.18);
-            scale = n > 2 ? 0.66 : 0.76;
+        {pawns.map((t) => {
+          const group = groups[t.square] || [];
+          const n = moving === t.id ? 1 : group.length;
+          const at = standing(board, t.square, Math.max(0, waiting.indexOf(t.id)), gap);
+          let { x, y } = at, scale = t.square > 0 ? 1 : gap < 0.6 ? 0.7 : 0.86;
+          if (t.square > 0 && n > 1) {
+            const a = (group.indexOf(t.id) / n) * Math.PI * 2 + Math.PI / 4;
+            const r = n > 4 ? 0.27 : n > 2 ? 0.22 : 0.18;
+            x += Math.cos(a) * r;
+            y += Math.sin(a) * r;
+            scale = n > 4 ? 0.5 : n > 2 ? 0.62 : 0.74;
           }
-          return <BoardToken key={p.color} color={p.color} name={p.name} x={x} y={y} scale={scale} els={els}
-            z={moving === p.color ? 50 : 12 + Math.round(y)} turn={turn === p.color && !moving} />;
+          const canPick = picks.includes(t.i) && t.color === pick.color;
+          return <BoardToken key={t.id} id={t.id} color={t.color} name={t.name} x={x} y={y} scale={scale} els={els}
+            z={moving === t.id ? 50 : canPick ? 40 : 12 + Math.round(y)} turn={turn === t.color && !moving && !pick}
+            pick={canPick} onPick={(id) => onPick?.(Number(id.split(":")[1]))} />;
         })}
       </div>
       <canvas ref={canvas} className="fx-layer snk-fx" />

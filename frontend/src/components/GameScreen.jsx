@@ -228,7 +228,8 @@ function Results({ st, onRematch, onHome }) {
               {st.teams && <small className={`team t${byColor[c].team}`}>Team {byColor[c].team ? "B" : "A"}</small>}
               {st.kind === "carrom" && <span className="pts">{byColor[c]?.score} {g.config.match === "knockout" && !koPoints(g.config) ? "coins" : "pts"}</span>}
               {st.kind === "morris" && <span className="pts">{g.wins[c]} won</span>}
-              {st.kind === "snakes" && <span className="pts">{g.config.best_of > 1 ? `${g.wins[c]} won` : byColor[c]?.score === g.goal ? "Finished" : `Square ${byColor[c]?.score}`}</span>}
+              {st.kind === "snakes" && <span className="pts">{g.config.best_of > 1 ? `${g.wins[c]} won` : (g.pieces?.[c] || [byColor[c]?.score]).every((n) => n === g.goal) ? "Finished"
+                : g.pieces?.[c]?.length > 1 ? `${g.pieces[c].filter((n) => n === g.goal).length}/${g.pieces[c].length} home` : `Square ${byColor[c]?.score}`}</span>}
             </motion.li>
           ))}
         </ol>
@@ -289,8 +290,9 @@ export default function GameScreen({ view, send, onLeave, clockOffset, bubbles, 
   let hint = "";
   if (g && !g.over && !view.busy) {
     const turnName = st.players.find((p) => p.color === g.turn)?.name;
-    if (myTurn) hint = g.phase === "roll" ? "Your turn — roll the dice!" : "Pick a token to move";
-    if (st.mode === "local" && myTurn) hint = `${turnName}: ${g.phase === "roll" ? "roll the dice" : "pick a token"}`;
+    const what = kind === "snakes" ? `tap a pawn to move ${g.dice}` : "pick a token";
+    if (myTurn) hint = g.phase === "roll" ? "Your turn — roll the dice!" : kind === "snakes" ? `You rolled ${g.dice}: tap a pawn to move` : "Pick a token to move";
+    if (st.mode === "local" && myTurn) hint = `${turnName}: ${g.phase === "roll" ? "roll the dice" : what}`;
     if (!myTurn) hint = `${turnName} is playing…`;
     if (st.teams && g.mover && g.mover !== g.turn && myTurn) hint = "You're home — moving your partner's tokens!";
   }
@@ -343,7 +345,10 @@ export default function GameScreen({ view, send, onLeave, clockOffset, bubbles, 
                 turnName={bySlotName(st, g.turn)} onPlay={(m) => send({ type: "morris", ...m })} />
             )}
             {kind === "snakes" && g && (
-              <SnakesBoard board={g.board} players={st.players.filter((p) => !p.empty)} step={view.step} onStepDone={onBoardDone} turn={g.turn} />
+              <SnakesBoard board={g.board} step={view.step} onStepDone={onBoardDone} turn={g.turn}
+                players={st.players.filter((p) => !p.empty).map((p) => ({ ...p, pieces: g.pieces?.[p.color] }))}
+                pick={canMove && !view.busy ? { color: g.turn, dice: g.dice, options: g.options || [], finish: g.config.finish } : null}
+                onPick={(idx) => canMove && send({ type: "move", token: idx })} />
             )}
           </Suspense>
           <AnimatePresence>
@@ -359,7 +364,9 @@ export default function GameScreen({ view, send, onLeave, clockOffset, bubbles, 
         {kind === "carrom" && g && !g.practice && <CarromBar g={g} offset={clockOffset} onOpen={() => setSheet(true)} />}
         {kind === "snakes" && (g?.ends_at || g?.shuffle_at) && !g.over && (
           <div className="match-bar">
-            {g.shuffle_at && <Clock endsAt={g.shuffle_at} offset={clockOffset} before="Snakes move in " done="Snakes are moving!" />}
+            {g.shuffle_at && (g.config.change === "board"
+              ? <Clock endsAt={g.shuffle_at} offset={clockOffset} before="New board in " done="New board!" />
+              : <Clock endsAt={g.shuffle_at} offset={clockOffset} before="Snakes move in " done="Snakes are moving!" />)}
             {g.ends_at && <span>Time left <Clock endsAt={g.ends_at} offset={clockOffset} /></span>}
           </div>
         )}
