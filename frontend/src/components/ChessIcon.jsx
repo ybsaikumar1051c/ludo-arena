@@ -42,40 +42,88 @@ const LINES = {
   P: "M38 53h24",
 };
 
+const lg = (id, stops, [x1, y1, x2, y2] = [0, 0, 1, 1]) => (
+  <linearGradient key={id} id={id} x1={x1} y1={y1} x2={x2} y2={y2}>
+    {stops.map(([o, c, a = 1]) => <stop key={o} offset={o} stopColor={c} stopOpacity={a} />)}
+  </linearGradient>
+);
+const H = [0, 0, 1, 0];          // left to right: a turned (round) piece's shading
+const V = [0, 0, 0, 1];
+
 /** The gradients the pieces are painted with. Put it once inside any svg that draws pieces. */
 export function ChessDefs() {
   return (
     <defs>
-      <linearGradient id="chw" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0" stopColor="#ffffff" /><stop offset="0.55" stopColor="#f1e9d8" /><stop offset="1" stopColor="#c9b993" />
-      </linearGradient>
-      <linearGradient id="chb" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0" stopColor="#6d6876" /><stop offset="0.45" stopColor="#2c2932" /><stop offset="1" stopColor="#0d0c10" />
-      </linearGradient>
-      <radialGradient id="chshadow"><stop offset="0" stopColor="#000" stopOpacity="0.45" /><stop offset="1" stopColor="#000" stopOpacity="0" /></radialGradient>
+      {lg("chw", [[0, "#ffffff"], [0.55, "#f1e9d8"], [1, "#c9b993"]])}
+      {lg("chb", [[0, "#6d6876"], [0.45, "#2c2932"], [1, "#0d0c10"]])}
+      <radialGradient id="chshadow"><stop offset="0" stopColor="#000" stopOpacity="0.5" /><stop offset="1" stopColor="#000" stopOpacity="0" /></radialGradient>
+      {/* Staunton: ivory and ebony, lit from the upper left */}
+      {lg("chs-w", [[0, "#fffdf6"], [0.5, "#f2e6cb"], [1, "#c7ad7c"]], V)}
+      {lg("chs-b", [[0, "#4b4650"], [0.5, "#1d1a21"], [1, "#060507"]], V)}
+      {lg("chs-turn", [[0, "#000", 0.32], [0.2, "#000", 0.05], [0.34, "#fff", 0.55], [0.46, "#fff", 0.08], [0.78, "#000", 0.12], [1, "#000", 0.45]], H)}
+      {lg("chs-turnb", [[0, "#000", 0.4], [0.22, "#fff", 0.04], [0.34, "#fff", 0.32], [0.46, "#fff", 0.04], [0.8, "#000", 0.2], [1, "#000", 0.55]], H)}
+      {/* Wood: boxwood and rosewood */}
+      {lg("chwd-w", [[0, "#f6dfae"], [0.5, "#e0b675"], [1, "#a9773a"]])}
+      {lg("chwd-b", [[0, "#8c4528"], [0.5, "#5a2412"], [1, "#2b0f06"]])}
+      <pattern id="chwd-grain" width="100" height="22" patternUnits="userSpaceOnUse">
+        <path d="M0 4c20-3 30 4 50 1s30-4 50 0M0 11c15 2 35-3 55 0s30 3 45-1M0 18c25-3 40 3 60 0s28-2 40 1" fill="none" stroke="#3a1a08" strokeOpacity="0.28" strokeWidth="1.3" />
+      </pattern>
+      {/* Metal: polished gold and silver, banded like real reflections */}
+      {lg("chm-w", [[0, "#fff6c8"], [0.22, "#f2c84b"], [0.42, "#fff1b0"], [0.6, "#c98f1e"], [0.82, "#f6d36a"], [1, "#7a4d0a"]], H)}
+      {lg("chm-b", [[0, "#ffffff"], [0.22, "#b9bfc9"], [0.42, "#f4f6f9"], [0.6, "#7d8594"], [0.82, "#c7ccd5"], [1, "#454b56"]], H)}
+      {lg("chm-shade", [[0, "#fff", 0.25], [0.5, "#fff", 0], [1, "#000", 0.35]], V)}
     </defs>
   );
 }
 
-/** One piece, "wK", "bp" or "bN" style; drawn in a 100x100 box. */
-export function ChessPiece({ piece, shadow = true }) {
+// how each set paints white and black: body fill, outline, carved detail lines, highlight, an overlay
+const PAINT = {
+  classic: {
+    w: { fill: "url(#chw)", stroke: "#3b2f22", detail: "rgba(59,47,34,0.55)", gloss: 0.8 },
+    b: { fill: "url(#chb)", stroke: "#050406", detail: "rgba(255,255,255,0.28)", gloss: 0.22 },
+  },
+  staunton: {
+    w: { fill: "url(#chs-w)", over: "url(#chs-turn)", stroke: "#5a4527", sw: 2.2, detail: "rgba(90,66,30,0.6)", carve: "rgba(255,255,255,0.9)", gloss: 0.95 },
+    b: { fill: "url(#chs-b)", over: "url(#chs-turnb)", stroke: "#000", sw: 2.2, detail: "rgba(0,0,0,0.85)", carve: "rgba(255,255,255,0.22)", gloss: 0.35 },
+  },
+  wood: {
+    w: { fill: "url(#chwd-w)", over: "url(#chwd-grain)", over2: "url(#chs-turn)", stroke: "#6b4519", sw: 2.2, detail: "rgba(90,50,10,0.6)", gloss: 0.6 },
+    b: { fill: "url(#chwd-b)", over: "url(#chwd-grain)", over2: "url(#chs-turnb)", stroke: "#1c0a03", sw: 2.2, detail: "rgba(255,200,160,0.25)", gloss: 0.3 },
+  },
+  metal: {
+    w: { fill: "url(#chm-w)", over: "url(#chm-shade)", stroke: "#6a4207", sw: 2.2, detail: "rgba(110,70,0,0.6)", carve: "rgba(255,250,220,0.8)", gloss: 0.9 },
+    b: { fill: "url(#chm-b)", over: "url(#chm-shade)", stroke: "#363b45", sw: 2.2, detail: "rgba(40,45,55,0.6)", carve: "rgba(255,255,255,0.8)", gloss: 0.9 },
+  },
+  flat: {
+    w: { fill: "#fbfaf7", stroke: "#1e1e22", sw: 3.4, detail: "#1e1e22", gloss: 0 },
+    b: { fill: "#2a2a30", stroke: "#0b0b0d", sw: 3.4, detail: "#f2f2f2", gloss: 0 },
+  },
+};
+
+/** One piece, "wK", "bp" or "bN" style; drawn in a 100x100 box. `set` picks the piece set. */
+export function ChessPiece({ piece, shadow = true, set = "classic" }) {
   const white = piece[0] === "w";
   const kind = piece[1].toUpperCase();
-  const fill = white ? "url(#chw)" : "url(#chb)";
-  const stroke = white ? "#3b2f22" : "#050406";
-  const detail = white ? "rgba(59,47,34,0.55)" : "rgba(255,255,255,0.28)";
+  const p = (PAINT[set] || PAINT.classic)[white ? "w" : "b"];
+  const body = (props) => (
+    <g {...props}>
+      <path d={BASE} />
+      {SHAPES[kind].map((d, i) => <path key={i} d={d} />)}
+      {(BALLS[kind] || []).map(([x, y]) => <circle key={x} cx={x} cy={y} r="4.5" />)}
+    </g>
+  );
   return (
     <g className="ch-shape">
-      {shadow && <ellipse cx="50" cy="90" rx="33" ry="7" fill="url(#chshadow)" />}
-      <g fill={fill} stroke={stroke} strokeWidth="2.6" strokeLinejoin="round">
-        <path d={BASE} />
-        {SHAPES[kind].map((d, i) => <path key={i} d={d} />)}
-        {(BALLS[kind] || []).map(([x, y]) => <circle key={x} cx={x} cy={y} r="4.5" />)}
-      </g>
-      <path d={LINES[kind]} stroke={detail} strokeWidth="2.2" fill="none" strokeLinecap="round" />
-      {kind === "N" && <circle cx="47" cy="31" r="2.8" fill={stroke} />}
-      {/* a soft gloss on the left side */}
-      <path d="M30 76c2-6 6-11 9-15" stroke="#fff" strokeOpacity={white ? 0.8 : 0.22} strokeWidth="3" fill="none" strokeLinecap="round" />
+      {shadow && <ellipse className="ch-shadow" cx="50" cy="89" rx="34" ry="7.5" fill="url(#chshadow)" />}
+      {body({ fill: p.fill, stroke: p.stroke, strokeWidth: p.sw || 2.6, strokeLinejoin: "round" })}
+      {p.over && body({ fill: p.over, stroke: "none" })}
+      {p.over2 && body({ fill: p.over2, stroke: "none" })}
+      {p.over && body({ fill: "none", stroke: p.stroke, strokeWidth: p.sw || 2.6, strokeLinejoin: "round" })}
+      {p.carve && <path d={LINES[kind]} stroke={p.carve} strokeWidth="2.2" fill="none" strokeLinecap="round" transform="translate(0.9 1.1)" />}
+      <path d={LINES[kind]} stroke={p.detail} strokeWidth="2.2" fill="none" strokeLinecap="round" />
+      {kind === "N" && <circle cx="47" cy="31" r="2.8" fill={set === "flat" ? p.detail : p.stroke} />}
+      {p.gloss > 0 && <path d="M30 76c2-6 6-11 9-15" stroke="#fff" strokeOpacity={p.gloss} strokeWidth="3" fill="none" strokeLinecap="round" />}
+      {set === "staunton" || set === "metal" ? <ellipse cx="38" cy="84" rx="9" ry="1.6" fill="#fff" opacity={white ? 0.7 : 0.25} /> : null}
     </g>
   );
 }

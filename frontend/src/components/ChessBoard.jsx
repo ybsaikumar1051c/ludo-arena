@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useAnimationControls } from "framer-motion";
 import { Fx, reducedMotion } from "../lib/fx.js";
 import { chessSound } from "../lib/chessSound.js";
 import { ChessDefs, ChessPiece } from "./ChessIcon.jsx";
+import { BoardSurface, StylePanel } from "./ChessStyles.jsx";
+import { useChessLook } from "../lib/chessStyles.js";
 import "../chess.css";
 
 const FILES = "abcdefgh";
@@ -74,7 +77,7 @@ function Clock({ g, seat, active, offset, warn }) {
   return <span className={`ch-clock${active ? " on" : ""}${active && low ? " low" : ""}`}>{fmt(left)}</span>;
 }
 
-function Bar({ g, color, seat, active, offset, mine, label }) {
+function Bar({ g, color, seat, active, offset, mine, label, set }) {
   const opp = color === "w" ? "b" : "w";
   const took = g.captured?.[opp] || [];
   const sum = (l) => l.reduce((a, p) => a + VALUE[p], 0);
@@ -86,7 +89,7 @@ function Bar({ g, color, seat, active, offset, mine, label }) {
       <b>{label || NAMES[color]}</b>
       <span className="ch-took">
         {order.map((p, i) => (
-          <svg key={i} viewBox="0 0 100 100"><ChessPiece piece={opp + p} shadow={false} /></svg>
+          <svg key={i} viewBox="0 0 100 100"><ChessPiece piece={opp + p} shadow={false} set={set} /></svg>
         ))}
         {lead > 0 && <em>+{lead}</em>}
       </span>
@@ -124,6 +127,9 @@ export default function ChessBoard({ game: g, step, onStepDone, canPlay, local, 
   const done = useRef(new Set());
   const started = useRef(null);
   const shake = useAnimationControls();
+  const look = useChessLook();
+  const [panel, setPanel] = useState(false);
+  const B = look.board;
 
   const last = step?.last?.type === "chess" ? step.last : null;
   const live = !!canPlay && !step && !g.over;
@@ -224,6 +230,16 @@ export default function ChessBoard({ game: g, step, onStepDone, canPlay, local, 
     return true;
   };
   const toBoard = (e) => {
+    if (look.tilt) {
+      // the board is tilted in 3D: find the square under the finger, then where in it
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      const sq = el?.getAttribute?.("data-sq");
+      if (!sq) return null;
+      const r = el.getBoundingClientRect();
+      const [c, row] = cell(sq, flip);
+      const k = (v) => Math.min(0.99, Math.max(0.01, v));
+      return [(c + k((e.clientX - r.left) / r.width)) * 100, (row + k((e.clientY - r.top) / r.height)) * 100];
+    }
     const m = svg.current?.getScreenCTM();
     if (!m) return null;
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
@@ -292,36 +308,47 @@ export default function ChessBoard({ game: g, step, onStepDone, canPlay, local, 
   for (let r = 0; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
       const sq = flip ? FILES[7 - c] + (r + 1) : FILES[c] + (8 - r);
-      const dark = (r + c) % 2 === 1;
+      const marks = [];
+      if (lm && (sq === lm.from || sq === lm.to)) marks.push(<rect key="l" width="100" height="100" className="ch-last" />);
+      if (sel === sq) marks.push(<rect key="s" width="100" height="100" className="ch-sel" />);
+      if (hover === sq) marks.push(<rect key="h" x="3" y="3" width="94" height="94" className="ch-hover" />);
       squares.push(
         <g key={sq} transform={`translate(${c * 100} ${r * 100})`}>
-          <rect width="100" height="100" className={dark ? "ch-dark" : "ch-light"} />
-          {lm && (sq === lm.from || sq === lm.to) && <rect width="100" height="100" className="ch-last" />}
-          {sel === sq && <rect width="100" height="100" className="ch-sel" />}
-          {hover === sq && <rect x="3" y="3" width="94" height="94" className="ch-hover" />}
-          {c === 0 && <text x="6" y="22" className={`ch-coord ${dark ? "on-dark" : "on-light"}`}>{sq[1]}</text>}
-          {r === 7 && <text x="92" y="93" textAnchor="end" className={`ch-coord ${dark ? "on-dark" : "on-light"}`}>{sq[0]}</text>}
+          <rect width="100" height="100" data-sq={sq} className="ch-hit" />
+          {marks}
         </g>,
       );
     }
   }
+  const arrow = look.arrows && lm && lm.from && lm.to && !drag?.moved ? (() => {
+    const [x1, y1] = xy(lm.from, flip).map((v) => v + 50);
+    const [x2, y2] = xy(lm.to, flip).map((v) => v + 50);
+    const len = Math.hypot(x2 - x1, y2 - y1) || 1;
+    const ux = (x2 - x1) / len, uy = (y2 - y1) / len;
+    return <motion.path key={`${lm.from}${lm.to}`} className="ch-arrow" d={`M${x1 + ux * 22} ${y1 + uy * 22}L${x2 - ux * 30} ${y2 - uy * 30}`} markerEnd="url(#charrowhead)"
+      initial={{ pathLength: 0, opacity: 0 }} animate={{ pathLength: 1, opacity: 1 }} transition={{ duration: 0.35, delay: 0.2 }} />;
+  })() : null;
+  const tall = look.tilt ? "translate(50 88) scale(1 1.2) translate(-50 -88)" : undefined;
+  const wrapStyle = { "--ch-last": B.last, "--ch-sel": B.sel, "--ch-move": B.move, "--ch-light": B.light, "--ch-dark": B.dark };
 
   return (
-    <div className={`chess-wrap${live ? " live" : ""}`}>
+    <div className={`chess-wrap${live ? " live" : ""}${look.tilt ? " tilt" : ""} cb-${B.id}`} style={wrapStyle}>
       <Bar g={g} color={top} seat={seatOf(top)} active={!g.over && toMove === top && !step} offset={offset}
-        mine={local || yours.includes(seatOf(top))} label={lastRankLabel(top)} />
+        mine={local || yours.includes(seatOf(top))} label={lastRankLabel(top)} set={look.pieces} />
       <motion.div className="ch-board" animate={shake}>
+       <div className="ch-frame" style={{ background: B.frame }}>
+        <BoardSurface board={B} flip={flip} coords={look.coords} />
         <svg ref={svg} viewBox="0 0 800 800" className={`ch-svg${drag?.moved ? " dragging" : ""}`} role="group" aria-label="Chess board"
           onPointerDown={down} onPointerMove={moveDrag} onPointerUp={up} onPointerCancel={() => setDrag(null)}>
           <ChessDefs />
           <defs>
             <radialGradient id="chcheck"><stop offset="0" stopColor="#ff2a2a" stopOpacity="0.95" /><stop offset="0.55" stopColor="#ff2a2a" stopOpacity="0.45" /><stop offset="1" stopColor="#ff2a2a" stopOpacity="0" /></radialGradient>
-            <linearGradient id="chgrain" x1="0" y1="0" x2="1" y2="0.3">
-              <stop offset="0" stopColor="#fff" stopOpacity="0.08" /><stop offset="0.5" stopColor="#000" stopOpacity="0.05" /><stop offset="1" stopColor="#fff" stopOpacity="0.06" />
-            </linearGradient>
+            <marker id="charrowhead" viewBox="0 0 10 10" refX="3" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto-start-reverse">
+              <path d="M0 0L10 5L0 10z" className="ch-arrowhead" />
+            </marker>
           </defs>
           {squares}
-          <rect width="800" height="800" fill="url(#chgrain)" pointerEvents="none" />
+          {arrow}
           {checkSq && (() => {
             const [x, y] = xy(checkSq, flip);
             return <motion.circle key={`chk${checkSq}`} cx={x + 50} cy={y + 50} r="56" fill="url(#chcheck)" className="ch-check"
@@ -340,23 +367,29 @@ export default function ChessBoard({ game: g, step, onStepDone, canPlay, local, 
               const held = drag?.moved && drag.from === pc.sq;
               const fall = mated === pc.sq;
               const lift = sel === pc.sq && !held && live;
+              const away = x < 400 ? -1 : 1;
               return (
                 <motion.g key={pc.id} className={`ch-piece${held ? " held" : ""}${lift ? " lift" : ""}`}
                   initial={{ x, y, opacity: 0, scale: 0.6 }}
                   animate={held
                     ? { x: drag.x - 50, y: drag.y - 62, scale: 1.18, opacity: 1, rotate: 0 }
                     : { x, y: lift ? y - 4 : y, scale: 1, opacity: hidden(pc) ? 0 : 1, rotate: fall ? -80 : 0 }}
-                  exit={{ opacity: 0, scale: 0.2, rotate: 30, y: y - 30, transition: { duration: 0.32, delay: 0.18 } }}
+                  exit={{ opacity: 0, scale: 0.55, rotate: away * 160, x: x + away * 190, y: y - 170,
+                    transition: { duration: 0.5, delay: 0.2, ease: [0.3, 0.6, 0.4, 1], opacity: { duration: 0.5, delay: 0.32 } } }}
                   transition={held
                     ? { duration: 0 }
                     : { x: SLIDE, y: SLIDE, scale: { duration: 0.2 }, opacity: { duration: 0.2 }, rotate: { delay: 0.5, type: "spring", stiffness: 90, damping: 9 } }}>
-                  <ChessPiece piece={pc.p} />
+                  <motion.g key={shownAt(pc)} initial={{ scale: 1 }} animate={held ? { scale: 1 } : { scale: [1, 1, 1.07, 0.97, 1] }}
+                    transition={{ duration: 0.62, times: [0, 0.55, 0.7, 0.85, 1] }} style={{ originX: 0.5, originY: 0.92 }}>
+                    <g transform={tall}><ChessPiece piece={pc.p} set={look.pieces} /></g>
+                  </motion.g>
                 </motion.g>
               );
             })}
           </AnimatePresence>
         </svg>
         <canvas ref={canvas} className="ch-fx" aria-hidden />
+       </div>
         <AnimatePresence>
           {promo && (
             <motion.div className="ch-promo" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => { setPromo(null); setSel(null); }}>
@@ -365,7 +398,7 @@ export default function ChessBoard({ game: g, step, onStepDone, canPlay, local, 
                 <div>
                   {["Q", "R", "B", "N"].map((k) => (
                     <button key={k} type="button" aria-label={k} onClick={() => { chessSound.select(); send(promo.from, promo.to, k.toLowerCase()); }}>
-                      <svg viewBox="0 0 100 100"><ChessDefs /><ChessPiece piece={toMove + k} /></svg>
+                      <svg viewBox="0 0 100 100"><ChessDefs /><ChessPiece piece={toMove + k} set={look.pieces} /></svg>
                     </button>
                   ))}
                 </div>
@@ -375,8 +408,15 @@ export default function ChessBoard({ game: g, step, onStepDone, canPlay, local, 
         </AnimatePresence>
       </motion.div>
       <Bar g={g} color={bottom} seat={seatOf(bottom)} active={!g.over && toMove === bottom && !step} offset={offset}
-        mine={local || yours.includes(seatOf(bottom))} label={lastRankLabel(bottom)} />
-      <Moves history={history} />
+        mine={local || yours.includes(seatOf(bottom))} label={lastRankLabel(bottom)} set={look.pieces} />
+      <div className="ch-tools">
+        <Moves history={history} />
+        <button type="button" className="ch-style-btn" onClick={() => setPanel(true)} aria-label="Board and piece style" title="Board & pieces">
+          <svg viewBox="0 0 24 24" aria-hidden><path d="M12 3a9 9 0 0 0 0 18c1.4 0 2-1 2-2 0-.6-.3-1-.6-1.4-.3-.4-.5-.8-.5-1.3 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4c0-4.2-4-7.5-9-7.5z" fill="currentColor" opacity="0.9" />
+            <circle cx="7.5" cy="11" r="1.5" fill="#ff6b6b" /><circle cx="10" cy="7" r="1.5" fill="#ffd54a" /><circle cx="14.5" cy="7" r="1.5" fill="#6be38a" /><circle cx="17" cy="10.5" r="1.5" fill="#6bb8ff" /></svg>
+        </button>
+      </div>
+      {createPortal(<AnimatePresence>{panel && <StylePanel look={look} onClose={() => setPanel(false)} />}</AnimatePresence>, document.body)}
       <p className={`ch-hint${live ? " mine" : ""}`} aria-live="polite">
         {g.over ? (g.draw ? "Draw" : "")
           : step ? ""

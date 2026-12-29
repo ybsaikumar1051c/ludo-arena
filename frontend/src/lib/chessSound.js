@@ -68,13 +68,29 @@ function burst(dur, { freq = 2000, q = 1, gain = 0.2, delay = 0, type = "bandpas
   });
 }
 
-/** One piece set down: a soft felt thump, a woody body resonance and a tiny click. */
+/** One wooden piece set down: a felt-damped "tock" of filtered noise plus the board's low resonant body. */
 function knock(delay = 0, gain = 1, pitch = 1) {
-  const p = pitch * (0.96 + Math.random() * 0.08);
-  burst(0.05, { freq: 900 * p, q: 0.9, gain: 0.22 * gain, delay, type: "lowpass" });
-  tone(210 * p, 0.11, { type: "sine", gain: 0.28 * gain, delay, to: 150 * p });
-  tone(520 * p, 0.06, { type: "triangle", gain: 0.1 * gain, delay, to: 390 * p });
-  burst(0.012, { freq: 3800 * p, q: 4, gain: 0.08 * gain, delay });
+  const p = pitch * (0.95 + Math.random() * 0.1);
+  burst(0.035, { freq: 1400 * p, q: 1.3, gain: 0.3 * gain, delay });                    // the contact
+  burst(0.13, { freq: 330 * p, q: 14, gain: 0.9 * gain, delay });                       // hollow wooden body
+  burst(0.09, { freq: 720 * p, q: 10, gain: 0.35 * gain, delay });
+  tone(150 * p, 0.09, { type: "sine", gain: 0.26 * gain, delay, to: 105 * p, attack: 0.002 });  // the table under it
+  burst(0.008, { freq: 4200 * p, q: 3, gain: 0.07 * gain, delay });
+}
+
+/** A bell: a few inharmonic partials ringing down. */
+function bell(freq, dur, { gain = 0.08, delay = 0 } = {}) {
+  [[1, 1], [2.01, 0.45], [2.76, 0.3], [5.4, 0.12], [8.9, 0.05]].forEach(([m, g], i) => {
+    tone(freq * m, dur / (1 + i * 0.6), { type: "sine", gain: gain * g, delay, attack: 0.003 });
+  });
+}
+
+/** A low gong: slow, beating partials. */
+function gong(freq, dur, { gain = 0.16, delay = 0 } = {}) {
+  [[1, 1], [1.006, 0.6], [1.49, 0.45], [2.03, 0.35], [2.76, 0.2], [3.6, 0.1]].forEach(([m, g]) => {
+    tone(freq * m, dur, { type: "sine", gain: gain * g, delay, attack: 0.02, to: freq * m * 0.985 });
+  });
+  burst(0.25, { freq: 900, q: 0.8, gain: 0.06, delay, type: "lowpass" });
 }
 
 function chime(notes, { gap = 0.09, dur = 0.5, gain = 0.09, type = "sine", delay = 0 } = {}) {
@@ -89,14 +105,13 @@ export const chessSound = {
   move() { knock(); },
   capture() {
     knock(0, 1.15, 0.92);
-    knock(0.045, 0.7, 1.18);                                // the taken piece knocked over
-    burst(0.09, { freq: 1500, q: 1.2, gain: 0.08, delay: 0.05, to: 600 });
+    knock(0.07, 0.8, 1.22);                                 // second clack: the taken piece knocked away
+    burst(0.1, { freq: 1500, q: 1.2, gain: 0.06, delay: 0.08, to: 600 });
   },
-  castle() { knock(0, 0.95, 1); knock(0.13, 0.8, 1.12); },
+  castle() { knock(0, 0.95, 1); knock(0.17, 0.85, 1.1); },
   check() {
     knock(0, 1, 1);
-    tone(880, 0.18, { type: "triangle", gain: 0.08, delay: 0.06 });
-    tone(1175, 0.3, { type: "triangle", gain: 0.07, delay: 0.14 });
+    bell(1320, 0.9, { gain: 0.06, delay: 0.07 });
   },
   promote() {
     knock();
@@ -105,9 +120,8 @@ export const chessSound = {
   },
   mate() {
     knock(0, 1.2, 0.9);
-    chime([392, 494, 587, 784], { gap: 0.13, dur: 0.9, gain: 0.08, type: "triangle", delay: 0.15 });
-    tone(98, 1.2, { type: "sine", gain: 0.2, delay: 0.15, to: 82 });
-    burst(1.1, { freq: 5000, q: 0.5, gain: 0.03, delay: 0.7, type: "highpass" });
+    gong(73, 2.6, { gain: 0.2, delay: 0.18 });
+    bell(587, 1.4, { gain: 0.04, delay: 0.5 });
   },
   draw() { chime([523, 440, 523], { gap: 0.16, dur: 0.6, gain: 0.07, type: "sine" }); },
   illegal() { tone(180, 0.12, { type: "square", gain: 0.05, to: 140 }); tone(150, 0.14, { type: "square", gain: 0.04, delay: 0.09, to: 120 }); },

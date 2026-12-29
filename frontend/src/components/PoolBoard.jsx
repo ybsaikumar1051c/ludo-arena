@@ -1,7 +1,7 @@
 // 8-Ball Pool table: draws the table and balls on a canvas, lets the shooter aim, set power and spin,
 // place the cue ball in hand, and replays the shots the server simulated (frames + events for sounds).
-import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AnimatePresence, motion, useAnimationControls } from "framer-motion";
 import { Fx, reducedMotion } from "../lib/fx.js";
 import { poolSound } from "../lib/poolSound.js";
 import "../pool.css";
@@ -13,52 +13,59 @@ const COLORS = {
 const ballColor = (n) => COLORS[n > 8 ? n - 8 : n];
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+/** Table units -> canvas pixels at scale k. Vertical: rotated so the head string (small x) is at the bottom. */
+const mat = (T, vert, k) => (vert ? [0, -k, k, 0, M * k, (T.w + M) * k] : [k, 0, 0, k, M * k, M * k]);
+const toScr = (T, vert, s, x, y) => (vert ? [(y + M) * s, (T.w - x + M) * s] : [(x + M) * s, (y + M) * s]);
 
 function sprite(n, r) {
-  const size = Math.ceil(r * 2 + 4);
+  const size = Math.ceil(r * 2 + 6);
   const c = document.createElement("canvas");
   c.width = c.height = size;
   const g = c.getContext("2d");
   g.translate(size / 2, size / 2);
   g.save();
   g.beginPath(); g.arc(0, 0, r, 0, TAU); g.clip();
-  if (n > 8) {
-    g.fillStyle = "#f6f3ea"; g.fillRect(-r, -r, 2 * r, 2 * r);
-    g.fillStyle = ballColor(n); g.fillRect(-r, -r * 0.56, 2 * r, r * 1.12);
+  if (n === 0) {
+    g.fillStyle = "#fffef8"; g.fillRect(-r, -r, 2 * r, 2 * r);
+  } else if (n > 8) {
+    g.fillStyle = "#fbf9f1"; g.fillRect(-r, -r, 2 * r, 2 * r);
+    g.fillStyle = ballColor(n); g.fillRect(-r, -r * 0.62, 2 * r, r * 1.24);
   } else {
     g.fillStyle = ballColor(n); g.fillRect(-r, -r, 2 * r, 2 * r);
   }
   if (n > 0) {
-    g.fillStyle = "#fbfaf4";
-    g.beginPath(); g.arc(0, 0, r * 0.47, 0, TAU); g.fill();
-    g.fillStyle = "#151515";
-    g.font = `800 ${r * (n > 9 ? 0.52 : 0.62)}px system-ui, sans-serif`;
+    g.fillStyle = "#ffffff";
+    g.beginPath(); g.arc(0, 0, r * 0.52, 0, TAU); g.fill();
+    g.fillStyle = "#111";
+    g.font = `900 ${r * (n > 9 ? 0.6 : 0.74)}px system-ui, -apple-system, "Segoe UI", Arial, sans-serif`;
     g.textAlign = "center"; g.textBaseline = "middle";
-    g.fillText(String(n), 0, r * 0.05);
+    g.fillText(String(n), 0, r * 0.06);
   } else {
-    g.fillStyle = "rgba(200,40,40,0.55)";
-    g.beginPath(); g.arc(r * 0.3, r * 0.25, r * 0.09, 0, TAU); g.fill();
+    g.fillStyle = "rgba(210,30,30,0.75)";
+    g.beginPath(); g.arc(r * 0.32, r * 0.28, r * 0.11, 0, TAU); g.fill();
   }
-  const shade = g.createRadialGradient(-r * 0.35, -r * 0.4, r * 0.1, -r * 0.1, -r * 0.1, r * 1.35);
-  shade.addColorStop(0, "rgba(255,255,255,0.08)");
-  shade.addColorStop(0.6, "rgba(0,0,0,0.05)");
-  shade.addColorStop(1, "rgba(0,0,0,0.55)");
+  const shade = g.createRadialGradient(-r * 0.35, -r * 0.4, r * 0.15, -r * 0.1, -r * 0.1, r * 1.35);
+  shade.addColorStop(0, "rgba(255,255,255,0.06)");
+  shade.addColorStop(0.65, "rgba(0,0,0,0.03)");
+  shade.addColorStop(1, "rgba(0,0,0,0.45)");
   g.fillStyle = shade; g.fillRect(-r, -r, 2 * r, 2 * r);
-  const hi = g.createRadialGradient(-r * 0.38, -r * 0.45, 0, -r * 0.38, -r * 0.45, r * 0.45);
-  hi.addColorStop(0, "rgba(255,255,255,0.95)");
+  const hi = g.createRadialGradient(-r * 0.4, -r * 0.48, 0, -r * 0.4, -r * 0.48, r * 0.4);
+  hi.addColorStop(0, "rgba(255,255,255,0.9)");
   hi.addColorStop(1, "rgba(255,255,255,0)");
   g.fillStyle = hi; g.fillRect(-r, -r, 2 * r, 2 * r);
   g.restore();
+  g.strokeStyle = n === 0 ? "rgba(0,0,0,0.55)" : "rgba(0,0,0,0.4)";
+  g.lineWidth = Math.max(1, r * 0.07);
+  g.beginPath(); g.arc(0, 0, r - g.lineWidth / 2, 0, TAU); g.stroke();
   return c;
 }
 
-function drawTable(T, s, dpr) {
+function drawTable(T, s, dpr, vert, cw, ch) {
   const W = T.w, H = T.h;
   const c = document.createElement("canvas");
-  c.width = Math.round((W + 2 * M) * s * dpr);
-  c.height = Math.round((H + 2 * M) * s * dpr);
+  c.width = cw; c.height = ch;
   const g = c.getContext("2d");
-  g.setTransform(s * dpr, 0, 0, s * dpr, M * s * dpr, M * s * dpr);
+  g.setTransform(...mat(T, vert, s * dpr));
   // wooden frame
   const wood = g.createLinearGradient(0, -M, 0, H + M);
   wood.addColorStop(0, "#7a3b17"); wood.addColorStop(0.5, "#5a2a10"); wood.addColorStop(1, "#3f1d0b");
@@ -86,10 +93,10 @@ function drawTable(T, s, dpr) {
     }
   }
   // cushions, then the cloth and the pocket mouths
-  g.fillStyle = "#0b5a36";
+  g.fillStyle = "#0d6a3f";
   g.fillRect(-26, -26, W + 52, H + 52);
   const felt = g.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, W * 0.62);
-  felt.addColorStop(0, "#1e9a5c"); felt.addColorStop(1, "#0f6e3f");
+  felt.addColorStop(0, "#2cc072"); felt.addColorStop(1, "#16884e");
   g.fillStyle = felt;
   g.fillRect(0, 0, W, H);
   const mouth = (pts) => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.fill(); };
@@ -113,7 +120,7 @@ function drawTable(T, s, dpr) {
     g.beginPath(); g.arc(x, y, r + 1, 0, TAU); g.stroke();
   });
   // head string and spots
-  g.strokeStyle = "rgba(255,255,255,0.13)"; g.lineWidth = 1.5;
+  g.strokeStyle = "rgba(255,255,255,0.22)"; g.lineWidth = 1.5 / s;
   g.beginPath(); g.moveTo(T.kitchen, 0); g.lineTo(T.kitchen, H); g.stroke();
   g.fillStyle = "rgba(255,255,255,0.35)";
   for (const x of [T.kitchen, W * 0.75]) { g.beginPath(); g.arc(x, H / 2, 2.6, 0, TAU); g.fill(); }
@@ -153,33 +160,62 @@ export default function PoolBoard({ game, step, onStepDone, canPlay, local, you,
   const [spin, setSpin] = useState([0, 0]);
   const [banner, setBanner] = useState(null);
   const [shake, setShake] = useState(0);
+  const shaker = useAnimationControls();
+  const [view, setView] = useState(null);          // { vert, w, h } of the table on screen, in CSS px
+  const box = useRef(null);
   const aiming = canPlay && !step && !game.over;
 
-  // ------------------------------------------------------------ size, sprites, table art
+  // ------------------------------------------------------------ size, orientation, sprites, table art
   useEffect(() => {
-    const el = wrap.current;
+    const el = box.current;
     const fx = new Fx(fxc.current);
     S.current.fx = fx;
+    let key = "";
     const fit = () => {
-      if (!el.clientWidth) return;                  // not laid out yet
-      const s = el.clientWidth / (T.w + 2 * M);
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const cw = el.clientWidth;
+      if (!cw) return;                              // not laid out yet
+      const vh = window.innerHeight || 800;
+      const vert = cw < 700 || vh > (window.innerWidth || cw);
+      const Wu = (vert ? T.h : T.w) + 2 * M, Hu = (vert ? T.w : T.h) + 2 * M;
+      const maxH = vert ? Math.max(300, vh - 280) : Math.max(260, vh - 200);
+      const s = Math.min(cw / Wu, maxH / Hu);
+      const w = Math.floor(Wu * s), h = Math.floor(Hu * s);
+      if (w < 2 || h < 2) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      const k2 = `${vert}|${w}|${h}|${dpr}`;
+      if (k2 === key) return;
+      key = k2;
       const c = cv.current;
-      c.width = Math.round(el.clientWidth * dpr);
-      c.height = Math.round(el.clientWidth * (T.h + 2 * M) / (T.w + 2 * M) * dpr);
-      Object.assign(S.current, { s, dpr, table: drawTable(T, s, dpr), sprites: {}, dirty: true });
+      c.width = Math.round(w * dpr);
+      c.height = Math.round(h * dpr);
+      Object.assign(S.current, { s, dpr, vert, table: drawTable(T, s, dpr, vert, c.width, c.height), sprites: {}, dirty: true });
       for (let n = 0; n <= 15; n++) S.current.sprites[n] = sprite(n, T.r * s * dpr);
-      fx.resize();
+      setView({ vert, w, h });
     };
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
+    window.addEventListener("resize", fit);
+    window.addEventListener("orientationchange", fit);
     let raf = 0;
     const loop = (now) => { raf = requestAnimationFrame(loop); frame(now); };
     raf = requestAnimationFrame(loop);
-    return () => { cancelAnimationFrame(raf); ro.disconnect(); fx.destroy(); };
+    return () => {
+      cancelAnimationFrame(raf); ro.disconnect(); fx.destroy();
+      window.removeEventListener("resize", fit);
+      window.removeEventListener("orientationchange", fit);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {                                 // shake without remounting the canvases
+    if (shake) shaker.start({ x: [0, -7, 6, -4, 3, 0], transition: { duration: 0.4 } });
+  }, [shake, shaker]);
+
+  useLayoutEffect(() => {                           // the effects canvas follows the table's CSS size
+    if (view && fxc.current?.clientWidth) S.current.fx?.resize();
+    S.current.dirty = true;
+  }, [view]);
 
   // ------------------------------------------------------------ the resting position, a fresh aim each turn
   useEffect(() => {
@@ -291,7 +327,7 @@ export default function PoolBoard({ game, step, onStepDone, canPlay, local, you,
       const evs = rp.last.events;
       while (rp.ev < evs.length && evs[rp.ev][0] <= f) {
         const e = evs[rp.ev++];
-        const s = st.s, at = (p) => [(p[0] + M) * s, (p[1] + M) * s];
+        const s = st.s, at = (p) => toScr(T, st.vert, s, p[0], p[1]);
         if (e[1] === "hit") {
           if (sounds++ < 4) poolSound.ball(e[4]);
           const p = rp.states[Math.min(e[0], n - 1)].get(e[2]);
@@ -318,76 +354,94 @@ export default function PoolBoard({ game, step, onStepDone, canPlay, local, you,
   function draw(now) {
     const st = S.current;
     const c = cv.current;
-    if (!c || !st.table) return;
+    if (!c || !st.table || !c.width || !c.height || !st.table.width || !st.table.height) return;
     const g = c.getContext("2d");
-    const { s, dpr } = st;
+    const { s, dpr, vert } = st;
     const k = s * dpr, R = T.r;
+    const px = (v) => v / s;                        // CSS px -> table units, for lines that stay crisp at any size
+    const tableT = () => g.setTransform(...mat(T, vert, k));
+    const dev = (x, y) => { const [X, Y] = toScr(T, vert, s, x, y); return [X * dpr, Y * dpr]; };
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.drawImage(st.table, 0, 0);
-    g.setTransform(k, 0, 0, k, M * k, M * k);
+    tableT();
     const G = live.current.game;
     const playing = live.current.canPlay && !live.current.step && !G.over;
     const balls = new Map(st.balls);
     if (st.place && playing) balls.set(0, st.place.p);
     // kitchen while breaking with the ball in hand
     if (playing && G.in_hand && G.breaking) {
-      g.fillStyle = "rgba(255,255,255,0.05)";
+      g.fillStyle = "rgba(255,255,255,0.08)";
       g.fillRect(0, 0, T.kitchen, T.h);
     }
-    // sinking balls
+    // balls are drawn upright in screen space so the numbers always read the right way up
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    const rd = R * k;
     st.sinking = st.sinking.filter((b) => {
       const t = Math.min(1, (now - b.t0) / 320);
-      const x = b.x + (b.to[0] - b.x) * t, y = b.y + (b.to[1] - b.y) * t;
+      const [X, Y] = dev(b.x + (b.to[0] - b.x) * t, b.y + (b.to[1] - b.y) * t);
       const sc = 1 - t * 0.45;
       g.globalAlpha = 1 - t * 0.85;
       const sp = st.sprites[b.n];
-      const w = (sp.width / k) * sc;
-      g.drawImage(sp, x - w / 2, y - w / 2, w, w);
+      const w = sp.width * sc;
+      if (w > 0) g.drawImage(sp, X - w / 2, Y - w / 2, w, w);
       g.globalAlpha = 1;
       return t < 1;
     });
-    // shadows, then balls
-    g.fillStyle = "rgba(0,0,0,0.32)";
-    for (const [, [x, y]] of balls) { g.beginPath(); g.ellipse(x + R * 0.28, y + R * 0.34, R * 1.02, R * 0.9, 0, 0, TAU); g.fill(); }
+    g.fillStyle = "rgba(0,0,0,0.38)";
+    for (const [, [x, y]] of balls) {
+      const [X, Y] = dev(x, y);
+      g.beginPath(); g.ellipse(X + rd * 0.22, Y + rd * 0.32, rd * 1.05, rd * 0.92, 0, 0, TAU); g.fill();
+    }
     for (const [n, [x, y]] of balls) {
       const sp = st.sprites[n];
-      const w = sp.width / k;
-      g.drawImage(sp, x - w / 2, y - w / 2, w, w);
+      if (!sp?.width) continue;
+      const [X, Y] = dev(x, y);
+      g.drawImage(sp, X - sp.width / 2, Y - sp.height / 2);
     }
+    tableT();
     const cue = balls.get(0);
     if (!cue) return;
     // ball in hand
     if (playing && G.in_hand) {
       const pulse = 1 + 0.12 * Math.sin(now / 180);
-      g.strokeStyle = st.place && !st.place.ok ? "#ff5a5a" : "rgba(255,255,255,0.85)";
-      g.setLineDash([5, 5]); g.lineWidth = 2;
+      g.setLineDash([px(5), px(5)]);
+      g.strokeStyle = "rgba(0,0,0,0.5)"; g.lineWidth = px(4);
+      g.beginPath(); g.arc(cue[0], cue[1], R * 1.9 * pulse, 0, TAU); g.stroke();
+      g.strokeStyle = st.place && !st.place.ok ? "#ff5a5a" : "#fff"; g.lineWidth = px(2);
       g.beginPath(); g.arc(cue[0], cue[1], R * 1.9 * pulse, 0, TAU); g.stroke();
       g.setLineDash([]);
       st.dirty = true;
     }
-    // aim guide
+    // aim guide: white dotted line with a dark outline, ghost ball, and where both balls go
+    const line = (x1, y1, x2, y2, color, w, dash) => {
+      g.lineCap = "round";
+      g.setLineDash(dash || []);
+      g.strokeStyle = "rgba(0,0,0,0.55)"; g.lineWidth = px(w + 2);
+      g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+      g.strokeStyle = color; g.lineWidth = px(w);
+      g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+      g.setLineDash([]);
+      g.lineCap = "butt";
+    };
     if (playing && !st.dragPlaceActive) {
       const a = st.angle;
       const hit = traceAim(balls, cue[0], cue[1], a, T);
-      g.strokeStyle = "rgba(255,255,255,0.75)"; g.lineWidth = 1.6; g.setLineDash([6, 6]);
-      g.beginPath(); g.moveTo(cue[0], cue[1]); g.lineTo(hit.gx, hit.gy); g.stroke();
-      g.setLineDash([]);
+      line(cue[0], cue[1], hit.gx, hit.gy, "#fff", 2.2, [px(0.1), px(7)]);
       const bad = hit.n !== undefined && !(G.targets || []).includes(hit.n);
-      g.strokeStyle = bad ? "#ff5a5a" : "rgba(255,255,255,0.9)";
+      g.strokeStyle = "rgba(0,0,0,0.55)"; g.lineWidth = px(4);
+      g.beginPath(); g.arc(hit.gx, hit.gy, R, 0, TAU); g.stroke();
+      g.strokeStyle = bad ? "#ff5a5a" : "#fff"; g.lineWidth = px(2);
       g.beginPath(); g.arc(hit.gx, hit.gy, R, 0, TAU); g.stroke();
       if (hit.n !== undefined) {
         let nx = hit.x - hit.gx, ny = hit.y - hit.gy;
         const d = Math.hypot(nx, ny) || 1; nx /= d; ny /= d;
         const along = hit.dx * nx + hit.dy * ny;
-        g.strokeStyle = bad ? "rgba(255,90,90,0.85)" : "rgba(255,255,255,0.85)"; g.lineWidth = 2;
-        g.beginPath(); g.moveTo(hit.x, hit.y); g.lineTo(hit.x + nx * (40 + 110 * along), hit.y + ny * (40 + 110 * along)); g.stroke();
+        line(hit.x, hit.y, hit.x + nx * (40 + 110 * along), hit.y + ny * (40 + 110 * along), bad ? "#ff6b6b" : "#fff", 2.4);
         const tx = hit.dx - along * nx, ty = hit.dy - along * ny;
-        g.strokeStyle = "rgba(170,220,255,0.6)"; g.lineWidth = 1.4;
-        g.beginPath(); g.moveTo(hit.gx, hit.gy); g.lineTo(hit.gx + tx * 70, hit.gy + ty * 70); g.stroke();
+        line(hit.gx, hit.gy, hit.gx + tx * 70, hit.gy + ty * 70, "#a8dcff", 1.8);
       } else {
         const rx = hit.wall === "x" ? -hit.dx : hit.dx, ry = hit.wall === "y" ? -hit.dy : hit.dy;
-        g.strokeStyle = "rgba(255,255,255,0.4)";
-        g.beginPath(); g.moveTo(hit.gx, hit.gy); g.lineTo(hit.gx + rx * 70, hit.gy + ry * 70); g.stroke();
+        line(hit.gx, hit.gy, hit.gx + rx * 70, hit.gy + ry * 70, "rgba(255,255,255,0.7)", 1.6);
       }
     }
     // the cue stick
@@ -420,10 +474,11 @@ export default function PoolBoard({ game, step, onStepDone, canPlay, local, you,
   }
 
   // ------------------------------------------------------------ input
-  const world = (e) => {
+  const world = (e) => {                           // screen -> table units (inverse of the view transform)
     const r = wrap.current.getBoundingClientRect();
-    const s = S.current.s;
-    return [(e.clientX - r.left) / s - M, (e.clientY - r.top) / s - M];
+    const { s, vert } = S.current;
+    const X = (e.clientX - r.left) / s, Y = (e.clientY - r.top) / s;
+    return vert ? [T.w + M - Y, X - M] : [X - M, Y - M];
   };
   const placeOk = ([x, y]) => {
     const R = T.r;
@@ -438,7 +493,7 @@ export default function PoolBoard({ game, step, onStepDone, canPlay, local, you,
     const p = world(e);
     const cue = st.place?.p || st.balls.get(0);
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    if (game.in_hand && cue && Math.hypot(p[0] - cue[0], p[1] - cue[1]) < T.r * 3) {
+    if (game.in_hand && cue && Math.hypot(p[0] - cue[0], p[1] - cue[1]) < Math.max(T.r * 3, 26 / (st.s || 1))) {
       st.drag = "place";
       st.dragPlaceActive = true;
       st.lastGood = st.place;
@@ -498,10 +553,10 @@ export default function PoolBoard({ game, step, onStepDone, canPlay, local, you,
   });
 
   return (
-    <div className={`pool ${aiming ? "pool-aiming" : ""}`}>
-      <motion.div key={shake} className="pool-table" ref={wrap}
-        style={{ aspectRatio: `${T.w + 2 * M} / ${T.h + 2 * M}` }}
-        animate={shake ? { x: [0, -7, 6, -4, 3, 0] } : undefined} transition={{ duration: 0.4 }}
+    <div ref={box} className={`pool ${aiming ? "pool-aiming" : ""} ${view?.vert ? "pool-vert" : ""}`}>
+      <motion.div className="pool-table" ref={wrap}
+        style={view ? { width: view.w, height: view.h } : { aspectRatio: `${T.w + 2 * M} / ${T.h + 2 * M}` }}
+        animate={shaker}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
         <canvas ref={cv} className="pool-cv" />
         <canvas ref={fxc} className="pool-fx" />
