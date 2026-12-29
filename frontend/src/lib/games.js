@@ -4,6 +4,9 @@ export const GAMES = {
   carrom: { title: "Carrom", unit: "Coins" },
   snakes: { title: "Snakes & Ladders", short: "Snakes", unit: "Square" },
   morris: { title: "Three Men's Morris", short: "Morris", unit: "Wins" },
+  pool: { title: "8-Ball Pool", short: "Pool", unit: "Balls" },
+  battleship: { title: "Battleship", short: "Battleship", unit: "Hits" },
+  chess: { title: "Chess", unit: "Wins" },
 };
 
 export function savedGame() {
@@ -107,4 +110,8 @@ export function morrisSummary(c) {
   ].filter(Boolean);
 }
 
-export const summary = (kind, config, teams) => (kind === "carrom" ? carromSummary(config, teams) : kind === "snakes" ? snakesSummary(config) : kind === "morris" ? morrisSummary(config) : []);
+export const summary = (kind, config, teams) => (kind === "carrom" ? carromSummary(config, teams) : kind === "snakes" ? snakesSummary(config) : kind === "morris" ? morrisSummary(config)
+  : kind === "pool" ? [config?.best_of > 1 ? `Best of ${config.best_of}` : "One rack", config?.rules === "pro" ? "Pro rules" : "Casual rules"]
+  : kind === "chess" ? [config?.clock ? `${config.clock} min${config.increment ? ` + ${config.increment}s` : ""}` : "No clock", config?.best_of > 1 && `Best of ${config.best_of}`].filter(Boolean)
+  : kind === "battleship" ? [`${config?.size || 10} × ${config?.size || 10}`, config?.weapons === "off" ? "Shots only" : "Special weapons", config?.extra_on_hit !== false && "Hit = shoot again", config?.best_of > 1 && `Best of ${config.best_of}`].filter(Boolean)
+  : []);

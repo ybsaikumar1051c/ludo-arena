@@ -1,3 +1,6 @@
+import { PoolIcon } from "./PoolIcon.jsx";
+import { BattleshipIcon } from "./BattleshipIcon.jsx";
+import { ChessIcon } from "./ChessIcon.jsx";
 import { motion } from "framer-motion";
 import { GAMES } from "../lib/games.js";
 import { sound } from "../lib/sound.js";
@@ -7,6 +10,9 @@ import { MorrisIcon } from "./MorrisArt.jsx";
 /** Small flat picture of each game, used wherever a game is named. */
 export function GameIcon({ kind }) {
   if (kind === "morris") return <MorrisIcon />;
+  if (kind === "pool") return <PoolIcon />;
+  if (kind === "battleship") return <BattleshipIcon />;
+  if (kind === "chess") return <ChessIcon />;
   if (kind === "carrom") {
     return (
       <svg className="game-ico" viewBox="0 0 48 48" aria-hidden>

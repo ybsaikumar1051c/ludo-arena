@@ -4,6 +4,9 @@ import { AuthScreen, FriendsList, FriendsScreen, HistoryScreen, InviteModal, use
 import GameScreen from "./components/GameScreen.jsx";
 import { Home, Lobby, Setup } from "./components/Screens.jsx";
 import { CarromSetup, MorrisSetup, SnakesSetup } from "./components/GameSetup.jsx";
+import { PoolSetup } from "./components/PoolSetup.jsx";
+import { BattleshipSetup } from "./components/BattleshipSetup.jsx";
+import { ChessSetup } from "./components/ChessSetup.jsx";
 import { saveGame, savedGame } from "./lib/games.js";
 import VoiceBar from "./components/VoiceBar.jsx";
 import { api, auth } from "./lib/api.js";
@@ -388,6 +391,9 @@ export default function App() {
           const common = { mode, onBack: () => setScreen("home"), onCreate: (opts) => send({ type: "create", kind, mode, ...opts }) };
           if (kind === "carrom") return <CarromSetup key="setup-c" {...common} />;
           if (kind === "morris") return <MorrisSetup key="setup-m" {...common} />;
+          if (kind === "pool") return <PoolSetup key="setup-p" {...common} />;
+          if (kind === "battleship") return <BattleshipSetup key="setup-b" {...common} />;
+          if (kind === "chess") return <ChessSetup key="setup-c" {...common} />;
           if (kind === "snakes") return <SnakesSetup key="setup-s" {...common} board={board} onLibrary={() => setScreen("boards")} onClassic={() => setBoard(null)} />;
           return <Setup key="setup" {...common} />;
         })()}

@@ -84,8 +84,8 @@ export function useGameView({ onToast: toastNow }) {
       if (g.over && !mine) sound.win();
       return;
     }
-    if (last?.type === "timeout" || last?.type === "layout") {
-      if (last.type === "timeout") onToast?.(`${nameOf(st, last.color)} ran out of time`, "warn");
+    if (last?.type === "timeout" || last?.type === "layout" || last?.type === "pass") {
+      if (last.type === "timeout" || last.type === "pass") onToast?.(`${nameOf(st, last.color)} ran out of time`, "warn");
       apply(st);
       return;
     }
@@ -110,6 +110,20 @@ export function useGameView({ onToast: toastNow }) {
       if (g.over) { sound.win(); event("over", last.color); }
       return;
     }
+
+    if (last.type === "pool" || last.type === "fire" || last.type === "chess") {     // pool and battleship boards play their own move
+      const end = played(g.version, (last.frames?.length || 0) * 40 + 9000);
+      update((v) => ({ ...v, step: { key: g.version, last } }));
+      await end;
+      if (last.round && !g.over) {
+        update((v) => ({ ...v, banner: { round: last.round } }));
+        await sleep(2100);
+      }
+      apply(st);
+      if (g.over) { sound.win(); event("over", last.color); }
+      return;
+    }
+    if (last.type === "placed") { apply(st); return; }
 
     if (last.type === "place" || last.type === "slide") {
       // show the move on the board as it was, before a new round clears it

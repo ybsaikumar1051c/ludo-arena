@@ -75,6 +75,9 @@ function Frame({ kind, mode, onBack, children }) {
 }
 
 const TIMER = [[15, "15s"], [20, "20s"], [30, "30s"], [45, "45s"], [60, "60s"]];
+// shared with the setup screens of the newer games
+export { Pick, Num, Names, Frame, TIMER };
+
 const MINUTES = [[0, "No limit"], [5, "5 min"], [10, "10 min"], [15, "15 min"], [30, "30 min"]];
 
 export function CarromSetup({ mode, onBack, onCreate }) {

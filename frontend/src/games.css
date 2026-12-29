@@ -140,3 +140,20 @@
 .snk-themes > b { display: block; font-size: 14px; margin-bottom: 4px; }
 .snk-themes .chips button { display: inline-flex; align-items: center; gap: 6px; }
 .snk-themes .sw { width: 14px; height: 14px; border-radius: 50%; background: var(--sw); box-shadow: 0 0 0 2px rgba(255,255,255,0.7); }
+
+/* six games: the switch wraps into two rows of three */
+.game-switch { grid-template-columns: repeat(3, 1fr); }
+.game-menu.pool button:nth-child(1) { background: #0f7a4a; } .game-menu.pool button:nth-child(2) { background: #2a86ff; }
+.game-menu.pool button:nth-child(3) { background: #8a4b22; } .game-menu.pool button:nth-child(4) { background: #e0263f; }
+.game-menu.battleship button:nth-child(1) { background: #155e9c; } .game-menu.battleship button:nth-child(2) { background: #0c8a8a; }
+.game-menu.battleship button:nth-child(3) { background: #46566e; } .game-menu.battleship button:nth-child(4) { background: #d9472b; }
+.game-menu.chess button:nth-child(1) { background: #6b4a2b; } .game-menu.chess button:nth-child(2) { background: #2a86ff; }
+.game-menu.chess button:nth-child(3) { background: #3d4b5c; } .game-menu.chess button:nth-child(4) { background: #b0263f; }
+/* seven games: the switch wraps into rows of four */
+.game-switch { grid-template-columns: repeat(4, 1fr); }
+
+/* pool, battleship and chess carry their own controls under the board: let the frame grow, and the page scroll if needed */
+.board-frame.pool, .board-frame.battleship, .board-frame.chess { height: auto; min-height: 0; }
+.board-frame.chess { width: min(var(--board), calc(var(--board) * 0.84 + 40px)); }
+.screen.game:has(.board-frame.pool), .screen.game:has(.board-frame.battleship), .screen.game:has(.board-frame.chess) { overflow-y: auto; }
+.board-frame.battleship { background: linear-gradient(180deg, #123a63, #0a2442); }

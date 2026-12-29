@@ -13,12 +13,15 @@ from typing import Any
 from fastapi import WebSocket
 
 from . import bot
-from . import carrom, morris, snakes
+from . import battleship, carrom, chess, morris, pool, snakes
 from .carrom import CarromGame, choose_shot
 from .ice import IceService
 from .style import REACT_COOLDOWN, REACTIONS, clean_prefs, visible_prefs
 from .game import COLORS, HOME, SEATS_BY_COUNT, TEAM_OF, Game, GameError, Player, Rules
 from .morris import MorrisGame
+from .pool import PoolGame
+from .battleship import BattleshipGame
+from .chess import ChessGame
 from .snakes import SnakesGame
 
 log = logging.getLogger("ludo.rooms")
@@ -26,8 +29,10 @@ log = logging.getLogger("ludo.rooms")
 QUICK_FILL_SECONDS = 15          # quick match fills empty seats with bots after this
 ROOM_IDLE_SECONDS = 600          # rooms with nobody connected are dropped after this
 DISCONNECT_FORFEIT_SECONDS = 60  # a player gone this long during a game forfeits it
-KINDS = {"ludo": Game, "carrom": CarromGame, "snakes": SnakesGame, "morris": MorrisGame}
-TWO_PLAYER_KINDS = ("morris",)
+KINDS = {"ludo": Game, "carrom": CarromGame, "snakes": SnakesGame, "morris": MorrisGame, "pool": PoolGame,
+         "battleship": BattleshipGame, "chess": ChessGame}
+CONFIGS = {"morris": morris, "pool": pool, "battleship": battleship, "chess": chess}   # two-player games with their own rules
+TWO_PLAYER_KINDS = ("morris", "pool", "battleship", "chess")
 TEAM_KINDS = ("ludo", "carrom")
 MODES = ("online", "quick", "bots", "local", "practice")
 BOT_NAMES = ["Ava", "Kai", "Zoe", "Leo", "Mia", "Raj", "Ivy", "Max", "Noor", "Sam"]
@@ -64,6 +69,12 @@ def clean_name(name: Any, fallback: str = "Player") -> str:
 def _kind(msg: dict) -> str:
     """Which game; clients from before there was a choice mean Ludo."""
     return msg["kind"] if isinstance(msg.get("kind"), str) and msg["kind"] in KINDS else "ludo"
+
+
+def chess_left(g) -> float | None:
+    """Seconds the side to move has left on its chess clock, or None without clocks."""
+    left = g.clock_deadline()
+    return None if left is None else max(0.0, left)
 
 
 def _board(data, config: dict) -> dict | None:
@@ -177,8 +188,8 @@ class Room:
                                    boards=[b["data"] for b in self.boards])
             if self.board and self.board.get("code") and self.manager.db:
                 asyncio.create_task(self.manager.count_play(self.board["code"]))
-        elif self.kind == "morris":
-            self.game = MorrisGame(seated, self.rules, config=self.config)
+        elif self.kind in CONFIGS:
+            self.game = KINDS[self.kind](seated, self.rules, config=self.config)
         else:
             self.game = Game(seated, self.rules, self.teams)
         self.started_at = datetime.now(timezone.utc)
@@ -267,6 +278,12 @@ class Room:
             return
         player = g.players[g.current]
         auto = player.is_bot or player.away or player.left
+        if self.kind == "battleship" and g.phase == "place":     # the computer hides its fleet straight away
+            for c in g.order:
+                if self.seats[c].is_bot and not g.placed(c):
+                    g.auto_place(c)
+            player = g.players[g.current]
+            auto = player.is_bot or player.away or player.left
         anim, self.anim_delay = self.anim_delay, 0.0
         timeout = False
         if g.phase == "roll":
@@ -274,6 +291,20 @@ class Room:
             timeout = not auto
         elif g.phase == "aim":
             delay = anim + (self.BOT_AIM_DELAY if auto else self.rules.turn_seconds)
+            timeout = not auto
+        elif g.phase == "place":                 # battleship: everyone hides their fleet at once
+            delay = anim + max(60, self.rules.turn_seconds * 3)
+            timeout = True
+        elif g.phase == "turn":                  # chess
+            left = chess_left(g)
+            if auto:
+                delay, timeout = anim + 0.15, False
+            elif left is not None:               # on the clock: the flag falls when it runs out
+                delay, timeout = anim + left + 0.05, True
+            else:
+                delay, timeout = anim + self.rules.turn_seconds, True
+        elif self.kind == "battleship":         # fire
+            delay = anim + (self.BOT_MOVE_DELAY + 0.4 if auto else self.rules.turn_seconds)
             timeout = not auto
         elif g.phase == "play":                  # morris: place or move a piece
             delay = anim + (self.BOT_MOVE_DELAY + 0.3 if auto else self.rules.turn_seconds)
@@ -329,12 +360,39 @@ class Room:
         if not g or g.over or g.version != version:
             return
         player = g.players[g.current]
-        if timeout:
+        if timeout and g.phase != "place":
             player.timeouts += 1
             if player.timeouts >= 3:
                 player.away = True
         try:
-            if g.phase == "roll":
+            if g.phase == "place":               # out of time: the computer hides what is left
+                for c in g.order:
+                    if not g.placed(c):
+                        g.place_random(c)
+            elif self.kind == "chess":
+                if player.is_bot:
+                    await asyncio.to_thread(g.auto_move, self.config.get("bots", "medium"))
+                    if self.game is not g:
+                        return                   # the room moved on while the computer was thinking
+                elif chess_left(g) is not None:
+                    if not g.timeout_check():
+                        return self.schedule()
+                else:
+                    g.timeout_move()
+                self.anim_delay = g.anim_seconds()
+            elif self.kind == "battleship":
+                if timeout:
+                    g.pass_turn()
+                else:
+                    g.auto_fire(self.config.get("bots") if player.is_bot else "medium")
+                self.anim_delay = g.anim_seconds()
+            elif self.kind == "pool":
+                if timeout:
+                    g.pass_turn()
+                else:
+                    g.auto_shot(self.config.get("bots", "medium"))
+                self.anim_delay = g.anim_seconds()
+            elif g.phase == "roll":
                 self.apply_roll()
             elif g.phase == "play":
                 # the computer plays at its level; a player who ran out of time gets a fair move
@@ -412,7 +470,7 @@ class Room:
             "host": session is not None and session == self.host,
             "you": self.controls(session),
             "players": players,
-            "game": g.to_dict() if g else None,
+            "game": (g.to_dict_for(self.controls(session)) if hasattr(g, "to_dict_for") else g.to_dict()) if g else None,
             "deadline": int(self.deadline * 1000) if self.deadline else None,
             "autostart_at": int(self.autostart_at * 1000) if self.autostart_at else None,
             "server_time": int(time.time() * 1000),
@@ -584,8 +642,8 @@ class Manager:
             board = _board(msg.get("board"), config)
             extra = msg.get("boards") if isinstance(msg.get("boards"), list) else []
             boards = [_board(b, config) for b in extra[:8] if isinstance(b, dict)]
-        elif kind == "morris":
-            config = morris.clean_config(config)
+        elif kind in CONFIGS:
+            config = CONFIGS[kind].clean_config(config)
         if kind in TWO_PLAYER_KINDS:
             capacity, teams = 2, False
         room = self.create_room(mode, capacity, teams, rules, kind=kind, config=config if kind != "ludo" else None, board=board, boards=boards)
@@ -634,7 +692,7 @@ class Manager:
                      and not r.session_of_user(conn.user["id"])), None)
         if room is None:
             room = self.create_room("quick", 2 if kind in TWO_PLAYER_KINDS else 4, False, Rules(), public=True, kind=kind,
-                                    config=morris.clean_config(None) if kind == "morris" else None)
+                                    config=CONFIGS[kind].clean_config(None) if kind in CONFIGS else None)
             room.autostart_at = time.time() + QUICK_FILL_SECONDS
             room.fill_task = asyncio.create_task(self._quick_fill(room))
         session = secrets.token_urlsafe(16)
@@ -773,6 +831,43 @@ class Manager:
         except (TypeError, ValueError):
             raise GameError("Unknown token")
         room.apply_move(idx)
+        await room.update()
+
+    async def on_chess(self, conn: Connection, msg: dict) -> None:
+        room, g, _ = self._my_turn(conn)
+        if room.kind != "chess":
+            raise GameError("This game has no chess pieces")
+        g.move(msg.get("from"), msg.get("to"), msg.get("promo"))
+        room.anim_delay = g.anim_seconds()
+        await room.update()
+
+    async def on_pool(self, conn: Connection, msg: dict) -> None:
+        room, g, _ = self._my_turn(conn)
+        if room.kind != "pool":
+            raise GameError("This game has no cue")
+        g.shoot(msg.get("angle"), msg.get("power"), msg.get("spin_x", 0), msg.get("spin_y", 0), msg.get("place"))
+        room.anim_delay = g.anim_seconds()
+        await room.update()
+
+    async def on_place(self, conn: Connection, msg: dict) -> None:
+        """Battleship: hide a fleet. Both players do it at the same time, so it isn't a turn."""
+        room = self.require_room(conn)
+        g = room.game
+        if room.kind != "battleship" or not g or g.over:
+            raise GameError("No ships to place")
+        mine = room.controls(conn.session)
+        color = msg.get("color") if msg.get("color") in mine else next((c for c in mine if not g.placed(c)), None)
+        if color is None:
+            raise GameError("Your fleet is already in place")
+        g.place_fleet(color, msg.get("ships"))
+        await room.update()
+
+    async def on_fire(self, conn: Connection, msg: dict) -> None:
+        room, g, _ = self._my_turn(conn)
+        if room.kind != "battleship":
+            raise GameError("Nothing to fire at")
+        g.fire(msg.get("x"), msg.get("y"), msg.get("weapon") or "shot", msg.get("dir"))
+        room.anim_delay = g.anim_seconds()
         await room.update()
 
     async def on_morris(self, conn: Connection, msg: dict) -> None:

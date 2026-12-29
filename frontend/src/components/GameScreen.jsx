@@ -19,6 +19,9 @@ import { GameIcon } from "./GameSwitch.jsx";
 // loaded only when that game is played
 const CarromBoard = lazy(() => import("./CarromBoard.jsx"));
 const MorrisBoard = lazy(() => import("./MorrisBoard.jsx"));
+const PoolBoard = lazy(() => import("./PoolBoard.jsx"));
+const BattleshipBoard = lazy(() => import("./BattleshipBoard.jsx"));
+const ChessBoard = lazy(() => import("./ChessBoard.jsx"));
 const SnakesBoard = lazy(() => import("./SnakesBoard.jsx").then(({ default: Inner, boardAspect }) => ({
   // boards aren't always square, and must never be taller than the space for them
   default: (props) => <div style={{ width: `min(100%, calc(var(--board) * ${boardAspect(props.board)}))`, margin: "0 auto" }}><Inner {...props} /></div>,
@@ -227,7 +230,7 @@ function Results({ st, onRematch, onHome }) {
               {byColor[c]?.left && <small className="left-tag">left</small>}
               {st.teams && <small className={`team t${byColor[c].team}`}>Team {byColor[c].team ? "B" : "A"}</small>}
               {st.kind === "carrom" && <span className="pts">{byColor[c]?.score} {g.config.match === "knockout" && !koPoints(g.config) ? "coins" : "pts"}</span>}
-              {st.kind === "morris" && <span className="pts">{g.wins[c]} won</span>}
+              {(st.kind === "morris" || st.kind === "pool" || st.kind === "battleship" || st.kind === "chess") && <span className="pts">{g.wins?.[c] ?? 0} won</span>}
               {st.kind === "snakes" && <span className="pts">{g.config.best_of > 1 ? `${g.wins[c]} won` : (g.pieces?.[c] || [byColor[c]?.score]).every((n) => n === g.goal) ? "Finished"
                 : g.pieces?.[c]?.length > 1 ? `${g.pieces[c].filter((n) => n === g.goal).length}/${g.pieces[c].length} home` : `Square ${byColor[c]?.score}`}</span>}
             </motion.li>
@@ -340,6 +343,20 @@ export default function GameScreen({ view, send, onLeave, clockOffset, bubbles, 
                 onShoot={(s) => send({ type: "shoot", ...s })} practice={g.practice}
                 onArrange={(coins) => send({ type: "arrange", coins })} />
             )}
+            {kind === "pool" && g && (
+              <div style={{ width: "min(100%, calc(var(--board) * 1.55))", margin: "0 auto" }}><PoolBoard game={g} step={view.step} onStepDone={onBoardDone} canPlay={!!(myTurn && g.phase === "aim")} local={st.mode === "local"}
+                you={st.you} onShoot={(s) => send({ type: "pool", ...s })} /></div>
+            )}
+            {kind === "chess" && g && (
+              <ChessBoard game={g} step={view.step} onStepDone={onBoardDone} canPlay={!!(myTurn && g.phase === "turn")} local={st.mode === "local"}
+                you={st.you} offset={clockOffset} onMove={(m) => send({ type: "chess", ...m })} />
+            )}
+            {kind === "battleship" && g && (
+              <BattleshipBoard game={g} step={view.step} onStepDone={onBoardDone} local={st.mode === "local"} you={st.you}
+                names={Object.fromEntries(st.players.filter((p) => !p.empty).map((p) => [p.color, p.name]))}
+                canPlay={!!(g && !g.over && !view.busy && (g.phase === "place" || myTurn))} turnName={bySlotName(st, g.turn)}
+                onPlace={(ships, color) => send({ type: "place", ships, color })} onFire={(f) => send({ type: "fire", ...f })} />
+            )}
             {kind === "morris" && g && (
               <MorrisBoard game={g} step={view.step} canPlay={!!(myTurn && g.phase === "play")} local={st.mode === "local"}
                 turnName={bySlotName(st, g.turn)} onPlay={(m) => send({ type: "morris", ...m })} />
@@ -378,7 +395,7 @@ export default function GameScreen({ view, send, onLeave, clockOffset, bubbles, 
             ))}
           </div>
         )}
-        {kind !== "carrom" && kind !== "morris" && <motion.div key={hint} className={`hint ${myTurn ? "mine" : ""}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
+        {(kind === "ludo" || kind === "snakes") && <motion.div key={hint} className={`hint ${myTurn ? "mine" : ""}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
           {hint}
         </motion.div>}
       </div>

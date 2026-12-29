@@ -1,3 +1,6 @@
+import { PoolMenuArt } from "./PoolIcon.jsx";
+import { BattleshipMenuArt } from "./BattleshipIcon.jsx";
+import { ChessMenuArt } from "./ChessIcon.jsx";
 import { ChatButton } from "./ChatPanel.jsx";
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
@@ -61,7 +64,7 @@ function ModeBoard({ online, onQuick, onPick }) {
 /** Same four ways to play, dressed for the other two games. */
 function GameMenu({ kind, online, onQuick, onPick, onExtra }) {
   const modes = [
-    { id: "bots", title: "Computer", text: kind === "carrom" || kind === "morris" ? "Easy to hard" : "Play the bots", go: () => onPick("bots") },
+    { id: "bots", title: "Computer", text: kind !== "ludo" && kind !== "snakes" ? "Easy to hard" : "Play the bots", go: () => onPick("bots") },
     { id: "quick", title: "Online", text: "Quick match", go: onQuick, off: !online },
     { id: "online", title: "Friends", text: "Private room", go: () => onPick("online"), off: !online },
     { id: "local", title: "Pass & Play", text: "One device", go: () => onPick("local") },
@@ -76,15 +79,21 @@ function GameMenu({ kind, online, onQuick, onPick, onExtra }) {
           </button>
         ))}
       </nav>
-      {kind !== "morris" && <button className="extra-btn" disabled={!online} onClick={() => { sound.click(); onExtra(); }}>
+      {(kind === "ludo" || kind === "carrom" || kind === "snakes") && <button className="extra-btn" disabled={!online} onClick={() => { sound.click(); onExtra(); }}>
         <GameIcon kind={kind} /> {kind === "carrom" ? "Practice alone" : "Create and browse boards"}
       </button>}
+      {kind === "pool" && <p className="muted mm-rules">Pot all your balls, solids or stripes, then the black 8 to win. Aim, set power and spin.</p>}
+      {kind === "chess" && <p className="muted mm-rules">Classic chess with every rule. Play the computer from easy to hard, a friend online, or on one device.</p>}
+      {kind === "battleship" && <p className="muted mm-rules">Hide your fleet, then take turns firing at the enemy grid. Sink every ship to win.</p>}
       {kind === "morris" && <p className="muted mm-rules">Place your 3 pieces, then slide them along the lines. First to get 3 in a row wins.</p>}
     </>
   );
 }
 
 function MenuArt({ kind, n }) {
+  if (kind === "pool") return <PoolMenuArt n={n} />;
+  if (kind === "battleship") return <BattleshipMenuArt n={n} />;
+  if (kind === "chess") return <ChessMenuArt n={n} />;
   if (kind === "morris") {
     const c = [["#ff3d52", "#ff3d52", "#ff3d52"], ["#ffbf1f", "#ff3d52", "#ffbf1f"], ["#ff3d52", "#ffbf1f", "#ff3d52"], ["#ffbf1f", "#ffbf1f", "#ffbf1f"]][n];
     const pts = [[[20, 20], [50, 50], [80, 80]], [[20, 50], [50, 50], [80, 50]], [[50, 20], [50, 50], [50, 80]], [[80, 20], [50, 50], [20, 80]]][n];

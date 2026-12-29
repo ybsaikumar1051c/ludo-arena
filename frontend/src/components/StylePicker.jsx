@@ -42,7 +42,7 @@ const MORRIS_TABS = {
 export default function StylePicker({ open, onClose, onChange, kind }) {
   const prefs = usePrefs();
   const [picked, setTab] = useState(null);
-  const tabs = kind === "carrom" ? ["cboard", "coins", "striker", "theme"] : kind === "morris" ? ["mboard", "mpieces", "theme"] : ["dice", "theme"];
+  const tabs = kind === "carrom" ? ["cboard", "coins", "striker", "theme"] : kind === "morris" ? ["mboard", "mpieces", "theme"] : kind === "pool" || kind === "battleship" || kind === "chess" ? ["theme"] : ["dice", "theme"];
   const tab = tabs.includes(picked) ? picked : tabs[0];
   const carrom = CARROM_TABS[tab] || MORRIS_TABS[tab];
   // the table, the slider and the coin dots take their colours from here
