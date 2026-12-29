@@ -75,7 +75,7 @@ export function carromSummary(c, teams) {
 // ---------------------------------------------------------------- snakes & ladders
 export const SNAKES_DEFAULT = {
   players: 4, finish: "exact", extra: "max", snake: "normal", ladder: "normal", win: "places",
-  dice: 1, sides: 6, minutes: 0, best_of: 1, three_cancel: true, shuffle: 0, pieces: 1, change: "move",
+  dice: 1, sides: 6, minutes: 0, best_of: 1, three_cancel: true, shuffle: 0, pieces: 1, pawns: "one", change: "move",
   themes: ["classic", "cartoon", "jungle", "fantasy", "space", "underwater", "kids", "modern", "festival", "candy"],
 };
 
@@ -89,7 +89,7 @@ export function snakesSummary(c) {
     { exact: "Exact roll to finish", pass: "Reach or pass the end", bounce: "Bounce back at the end" }[c.finish],
     c.extra === "max" && (c.dice === 2 ? "Doubles roll again" : `${c.sides} rolls again`),
     c.snake === "skip" && "Snake bite: miss a turn", c.ladder === "extra" && "Ladder: roll again",
-    c.pieces > 1 && `${c.pieces} pawns each`,
+    c.pieces > 1 && `${c.pieces} pawns each${c.pawns === "any" ? ", pick any" : ", one after another"}`,
     c.shuffle > 0 && (c.change === "board" ? `New board every ${shuffleText(c.shuffle)}` : `Snakes move every ${shuffleText(c.shuffle)}`), c.best_of > 1 && `Best of ${c.best_of}`, c.minutes > 0 && `${c.minutes} min`, c.win === "first" && c.best_of === 1 && "First home wins",
   ].filter(Boolean);
 }

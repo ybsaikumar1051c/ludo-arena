@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { COLORS, HEX } from "../lib/board.js";
 import { THEMES } from "../lib/snakesBoard.js";
+import { api } from "../lib/api.js";
 import { SHUFFLES, shuffleText, koPoints, CARROM_DEFAULT, CARROM_TYPES, FOUL_TEXT, QUEEN_TEXT, SNAKES_DEFAULT, MORRIS_DEFAULT, saveConfig, savedConfig } from "../lib/games.js";
 import { sound } from "../lib/sound.js";
 import { Icon } from "./Art.jsx";
@@ -200,11 +201,22 @@ export function CarromSetup({ mode, onBack, onCreate }) {
 export function SnakesSetup({ mode, board, onBack, onCreate, onLibrary, onClassic }) {
   const [c, setC] = useState(() => savedConfig("snakes", { ...SNAKES_DEFAULT, timer: 30 }));
   const [names, setNames] = useState(["", "", "", ""]);
+  const [mine, setMine] = useState(null);                 // the player's saved and favourite boards
+  const [chosen, setChosen] = useState([]);               // codes of the ones a "board" change goes round
   const set = (patch) => setC((x) => ({ ...x, ...patch }));
+  const size = board ? `${board.data.w}x${board.data.h}` : "10x10";
+  const boardsOn = c.shuffle > 0 && c.change === "board";
+  useEffect(() => {
+    if (!boardsOn || mine) return;
+    Promise.all(["mine", "favourites"].map((scope) => api(`/boards?scope=${scope}`).catch(() => [])))
+      .then(([a, b]) => setMine([...a, ...b].filter((x, i, all) => all.findIndex((y) => y.code === x.code) === i)));
+  }, [boardsOn, mine]);
+  const fitting = (mine || []).filter((b) => `${b.data.w}x${b.data.h}` === size && b.code !== board?.code);
   const start = () => {
     saveConfig("snakes", c);
     const { timer, players, ...config } = c;
-    onCreate({ players, names, config, board, rules: { turn_seconds: mode === "local" ? 120 : timer } });
+    const boards = boardsOn ? fitting.filter((b) => chosen.includes(b.code)).map(({ name, code, data }) => ({ name, code, data })) : [];
+    onCreate({ players, names, config, board, boards, rules: { turn_seconds: mode === "local" ? 120 : timer } });
   };
   const top = c.dice === 2 ? "A double" : `A ${c.sides}`;
   return (
@@ -222,6 +234,8 @@ export function SnakesSetup({ mode, board, onBack, onCreate, onLibrary, onClassi
         value={c.pieces === 1 || c.pieces === 2 ? c.pieces : -1} onChange={(v) => set({ pieces: v === -1 ? 3 : v })}
         options={[[1, "One pawn"], [2, "Two pawns"], [-1, "Custom"]]} />
       {c.pieces !== 1 && c.pieces !== 2 && <Num label="How many pawns" hint="1 to 4" value={c.pieces} min={1} max={4} onChange={(v) => set({ pieces: v })} />}
+      {c.pieces > 1 && <Pick label="Pawns move" hint={c.pawns === "any" ? "After each roll, pick which pawn moves." : "Your next pawn starts only when the one before is home."}
+        value={c.pawns} onChange={(v) => set({ pawns: v })} options={[["one", "One after another"], ["any", "Any pawn, you pick"]]} />}
       <Pick label="Finish" value={c.finish} onChange={(v) => set({ finish: v })} options={[["exact", "Exact roll"], ["pass", "Reach or pass it"], ["bounce", "Bounce back"]]} />
       <Pick label="Dice" value={c.dice} onChange={(v) => set({ dice: v })} options={[[1, "One dice"], [2, "Two dice"]]} />
       <Pick label="Numbers on the dice" value={c.sides} onChange={(v) => set({ sides: v })} options={[4, 6, 8, 10, 12].map((n) => [n, `1 to ${n}`])} />
@@ -244,7 +258,23 @@ export function SnakesSetup({ mode, board, onBack, onCreate, onLibrary, onClassi
           {!SHUFFLES.includes(c.shuffle) && <Num label="Every (seconds)" hint="15 to 600" value={c.shuffle} min={15} max={600} onChange={(v) => set({ shuffle: v })} />}
         </>
       )}
-      {c.shuffle > 0 && c.change === "board" && (
+      {boardsOn && (
+        <div className="snk-themes">
+          <b>Your boards ({size.replace("x", " × ")})</b>
+          {!mine ? <small className="muted">Loading…</small> : !fitting.length
+            ? <small className="muted">No saved {size.replace("x", " × ")} boards yet. Make one in “Create and browse boards”, or star one you like.</small>
+            : (
+              <div className="chips">
+                {fitting.map((b) => {
+                  const on = chosen.includes(b.code);
+                  return <button key={b.code} type="button" className={on ? "on" : ""} style={{ "--sw": THEMES[b.data.theme]?.bg }}
+                    onClick={() => setChosen((x) => (on ? x.filter((k) => k !== b.code) : [...x, b.code].slice(-8)))}><i className="sw" />{b.name}</button>;
+                })}
+              </div>)}
+          {chosen.length > 0 && <small className="muted">The game goes round your board{board ? "" : " (Classic)"} and these, in turn.</small>}
+        </div>
+      )}
+      {boardsOn && !chosen.length && (
         <div className="snk-themes">
           <b>Boards to switch between</b>
           <div className="chips">

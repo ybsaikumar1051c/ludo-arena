@@ -720,6 +720,7 @@ def board(snakes_=(), ladders=(), w=10, h=10, **more):
 
 
 def snakes_game(n=2, b=None, seed=1, **config):
+    config.setdefault("pawns", "any")
     return SnakesGame(players(n), rng=random.Random(seed), config=config, board=b or CLASSIC)
 
 
@@ -1000,6 +1001,29 @@ def test_shuffle_keeps_pieces_apart_and_change_board_brings_new_theme():
     assert seen == ["space", "candy", "space"]
 
 
+def test_one_pawn_at_a_time():
+    g = snakes_game(pieces=2, pawns="one")
+    at(g, red=[10, 0])
+    g.roll(2)
+    assert g.phase == "roll" and g.pieces["red"] == [12, 0], "only the first pawn moves"
+    at(g, red=[100, 0])
+    g.turn_idx = 0
+    g.roll(2)
+    assert g.pieces["red"] == [100, 2], "the second starts once the first is home"
+
+
+def test_custom_boards_take_turns():
+    one = board([(20, 3)], [(2, 22)], w=5, h=5, theme="space")
+    two = board([(18, 4)], [(6, 16)], w=5, h=5, theme="candy")
+    wrong = board([(20, 3)], [], w=6, h=5)
+    g = SnakesGame(players(2), config={"shuffle": 30, "change": "board"}, board=one, boards=[two, wrong])
+    assert len(g.rotation) == 2
+    g.shuffle()
+    assert g.board["theme"] == "candy" and g.snakes == {18: 4} and g.last["change"] == "board"
+    g.shuffle()
+    assert g.board["theme"] == "space" and g.snakes == {20: 3}
+
+
 def test_snakes_fuzz():
     rng = random.Random(8)
     for case in range(150):
@@ -1139,7 +1163,7 @@ def test_custom_board_room(client):
 
 def test_two_pawn_room_pick_by_message(client):
     with sockets(client, 2) as socks:
-        _, states = private_room(socks, "snakes", config={"pieces": 2, "finish": "pass", "extra": "none"})
+        _, states = private_room(socks, "snakes", config={"pieces": 2, "pawns": "any", "finish": "pass", "extra": "none"})
         (a, _), (b, _) = socks
         g = asgi_app.state.manager.rooms[states[0]["code"]].game
         assert states[0]["game"]["pieces"] == {"red": [0, 0], "yellow": [0, 0]}

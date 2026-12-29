@@ -82,10 +82,11 @@ class Room:
 
     def __init__(self, manager: "Manager", code: str, mode: str, capacity: int,
                  teams: bool, rules: Rules, public: bool = False, kind: str = "ludo",
-                 config: dict | None = None, board: dict | None = None):
+                 config: dict | None = None, board: dict | None = None, boards: list | None = None):
         self.kind = kind
         self.config = config                   # the game's own rules (carrom, snakes)
         self.board = board                     # {"name", "code", "data"} of a custom snakes board
+        self.boards: list[dict] = boards or []  # more custom boards a "board" change goes round
         self.ready: set[str] = set()           # sessions that pressed "ready" in the lobby
         self.again: set[str] = set()           # sessions that asked for a rematch
         self.manager = manager
@@ -172,7 +173,8 @@ class Room:
         if self.kind == "carrom":
             self.game = CarromGame(seated, self.rules, self.teams, config=self.config)
         elif self.kind == "snakes":
-            self.game = SnakesGame(seated, self.rules, config=self.config, board=self.board and self.board["data"])
+            self.game = SnakesGame(seated, self.rules, config=self.config, board=self.board and self.board["data"],
+                                   boards=[b["data"] for b in self.boards])
             if self.board and self.board.get("code") and self.manager.db:
                 asyncio.create_task(self.manager.count_play(self.board["code"]))
         elif self.kind == "morris":
@@ -487,8 +489,8 @@ class Manager:
 
     def create_room(self, mode: str, capacity: int, teams: bool, rules: Rules,
                     public: bool = False, kind: str = "ludo",
-                    config: dict | None = None, board: dict | None = None) -> Room:
-        room = Room(self, self.new_code(), mode, capacity, teams, rules, public, kind, config, board)
+                    config: dict | None = None, board: dict | None = None, boards: list | None = None) -> Room:
+        room = Room(self, self.new_code(), mode, capacity, teams, rules, public, kind, config, board, boards)
         self.rooms[room.code] = room
         return room
 
@@ -574,17 +576,19 @@ class Manager:
             if kind != "carrom":
                 raise GameError("Practice is for carrom")
             capacity, teams = 1, False
-        config, board = msg.get("config"), None
+        config, board, boards = msg.get("config"), None, []
         if kind == "carrom":
             config = carrom.clean_config(config, capacity, teams)
         elif kind == "snakes":
             config = snakes.clean_config(config)
             board = _board(msg.get("board"), config)
+            extra = msg.get("boards") if isinstance(msg.get("boards"), list) else []
+            boards = [_board(b, config) for b in extra[:8] if isinstance(b, dict)]
         elif kind == "morris":
             config = morris.clean_config(config)
         if kind in TWO_PLAYER_KINDS:
             capacity, teams = 2, False
-        room = self.create_room(mode, capacity, teams, rules, kind=kind, config=config if kind != "ludo" else None, board=board)
+        room = self.create_room(mode, capacity, teams, rules, kind=kind, config=config if kind != "ludo" else None, board=board, boards=boards)
         session = secrets.token_urlsafe(16)
         room.host = session
         if mode == "local":

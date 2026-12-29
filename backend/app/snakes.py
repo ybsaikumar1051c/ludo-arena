@@ -275,7 +275,8 @@ CHOICES = {
     "snake": ("normal", "skip"),                    # skip = also miss the next turn
     "ladder": ("normal", "extra"),
     "win": ("places", "first"),                     # play on for every place, or stop at the first finisher
-    "change": ("move", "board"),                    # on the timer: the pieces move, or a whole new board comes
+    "change": ("move", "board"),
+    "pawns": ("one", "any"),                        # one pawn at a time (the next starts when one is home), or any                    # on the timer: the pieces move, or a whole new board comes
 }
 NUMBERS = {"dice": (1, 1, 2), "sides": (6, 4, 12), "minutes": (0, 0, 60), "best_of": (1, 1, 5),
            "shuffle": (0, 0, 600),               # seconds between moves of the snakes and ladders, 0 = never
@@ -310,10 +311,15 @@ def dice_count(cfg: dict, goal: int, at: int) -> int:
 
 
 class SnakesGame(TurnGame):
-    def __init__(self, players, rules=None, teams=False, rng=None, config: dict | None = None, board: dict | None = None):
+    def __init__(self, players, rules=None, teams=False, rng=None, config: dict | None = None, board: dict | None = None,
+                 boards: list | None = None):
         super().__init__(players, rules, False, rng)
         self.config = clean_config(config)
         self.board = check_board(board or CLASSIC, self.config)
+        # boards a "board" change goes round, starting board first; only one means random new boards
+        same = [check_board(b, self.config) for b in (boards or [])[:8]]
+        self.rotation = [self.board] + [b for b in same if (b["w"], b["h"]) == (self.board["w"], self.board["h"])]
+        self.rot_index = 0
         self.goal = self.board["w"] * self.board["h"]
         self.snakes = {i["from"]: i["to"] for i in self.board["snakes"]}
         self.ladders = {i["from"]: i["to"] for i in self.board["ladders"]}
@@ -349,6 +355,13 @@ class SnakesGame(TurnGame):
             theme = themes[(themes.index(theme) + 1) % len(themes)] if theme in themes else themes[0]
         standing = {n for squares in self.pieces.values() for n in squares}
         board = None
+        if whole and len(self.rotation) > 1:       # the players' own boards, in turn
+            self.rot_index = (self.rot_index + 1) % len(self.rotation)
+            board = json.loads(json.dumps(self.rotation[self.rot_index]))
+            for key in ("snakes", "ladders"):
+                board[key] = _nearest(old, old[key], board[key])
+            self._set_board(board, old)
+            return True
         for _ in range(8):
             try:
                 new = random_board({"w": old["w"], "h": old["h"], "snakes": len(old["snakes"]), "ladders": len(old["ladders"]),
@@ -371,13 +384,15 @@ class SnakesGame(TurnGame):
                     mine.update(style=was["style"] if key == "ladders" and theme == old.get("theme") else mine["style"])
                 else:
                     mine.update(color=was["color"], style=was["style"])
-        board = {k: v for k, v in {**old, **board}.items() if k not in ("seed", "missed")}
+        self._set_board({k: v for k, v in {**old, **board}.items() if k not in ("seed", "missed")}, old)
+        return True
+
+    def _set_board(self, board: dict, old: dict) -> None:
         self.board = board
         self.snakes = {i["from"]: i["to"] for i in board["snakes"]}
         self.ladders = {i["from"]: i["to"] for i in board["ladders"]}
         self.version += 1
         self.last = {"type": "shuffle", "old": old, "board": board, "change": self.config["change"]}
-        return True
 
     # ------------------------------------------------------------ pawns
     def out(self, color: str) -> bool:
@@ -410,7 +425,13 @@ class SnakesGame(TurnGame):
         """The pawns the player may move with the waiting roll."""
         if self.phase != "move" or self.dice is None:
             return []
-        return [i for i, n in enumerate(self.pieces[self.current]) if self._outcome(n, self.dice)]
+        return self._movable(self.current, self.dice)
+
+    def _movable(self, c: str, d: int) -> list[int]:
+        mine = self.pieces[c]
+        if self.config["pawns"] == "one":         # the next pawn starts only when the one before is home
+            mine = mine[:next((i + 1 for i, n in enumerate(mine) if n < self.goal), len(mine))]
+        return [i for i, n in enumerate(mine) if self._outcome(n, d)]
 
     def roll(self, value: int | None = None) -> int:
         """Rolls. With one pawn, or when every pawn would do the same, it moves at once; otherwise the player picks."""
@@ -418,7 +439,8 @@ class SnakesGame(TurnGame):
             raise GameError("You can't roll now")
         cfg, c = self.config, self.current
         mine = self.pieces[c]
-        lead = min((n for n in mine if n < self.goal), default=self.goal)
+        out = [i for i, n in enumerate(mine) if n < self.goal]
+        lead = min((mine[i] for i in out), default=self.goal) if cfg["pawns"] == "any" else (mine[out[0]] if out else self.goal)
         sides = cfg["sides"]
         faces = [self.rng.randint(1, sides) for _ in range(dice_count(cfg, self.goal, lead))]
         if value and 1 <= value <= sides * len(faces):
@@ -428,7 +450,7 @@ class SnakesGame(TurnGame):
         self.version += 1
         special = faces == [sides] if len(faces) == 1 else faces[0] == faces[1]
         self.run_of_sixes = self.run_of_sixes + 1 if special else 0
-        idx = mine.index(lead) if lead in mine else 0
+        idx = out[0] if cfg["pawns"] == "one" and out else mine.index(lead) if lead in mine else 0
         self.last = {"type": "step", "color": c, "dice": d, "faces": faces, "piece": idx, "from": lead, "land": lead,
                      "to": lead, "via": None}
         again = special and cfg["extra"] == "max"
@@ -436,7 +458,7 @@ class SnakesGame(TurnGame):
             self.last["cancelled"] = True
             self._end_turn(False)
             return d
-        movable = [i for i, n in enumerate(mine) if self._outcome(n, d)]
+        movable = self._movable(c, d)
         if len({mine[i] for i in movable}) > 1:
             self.phase, self.again = "move", again
             self.last = {"type": "pick", "color": c, "dice": d, "faces": faces, "options": movable}
